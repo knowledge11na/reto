@@ -38,7 +38,7 @@ function createExtraCharacterBoard(description) {
   ).map((char, index) => ({
     index,
     char,
-    revealed: isExtraSymbol(char),
+    revealed: false,
   }));
 }
 
@@ -4346,6 +4346,13 @@ const infoSummary =
           eternal: 0,
         };
 
+      case 'berry5Symbols':
+        return {
+          berry: 5,
+          verse: 0,
+          eternal: 0,
+        };
+
       case 'berry7':
         return {
           berry: 7,
@@ -4461,6 +4468,81 @@ const infoSummary =
       myPlayer;
 
     if (!currentPlayer) {
+      return;
+    }
+
+    if (purchaseType === 'berry5Symbols') {
+      const revealedIndexes = new Set(
+        Array.isArray(
+          currentPlayer.extraCharacterRevealedIndexes
+        )
+          ? currentPlayer.extraCharacterRevealedIndexes
+          : []
+      );
+      const hiddenSymbolIndexes =
+        extraCharacterBoard
+          .filter(
+            (item) =>
+              isExtraSymbol(item.char) &&
+              !revealedIndexes.has(item.index)
+          )
+          .map((item) => item.index);
+
+      if (hiddenSymbolIndexes.length === 0) {
+        window.alert(
+          '公開できる記号がありません。'
+        );
+        return;
+      }
+
+      if (!spendResources(currentPlayer, cost)) {
+        window.alert(
+          '必要な資源が足りません。'
+        );
+        return;
+      }
+
+      setPlayers((prev) => {
+        const next = prev.map((player) => ({
+          ...player,
+          resources: {
+            ...player.resources,
+          },
+          extraCharacterRevealedIndexes: Array.isArray(
+            player.extraCharacterRevealedIndexes
+          )
+            ? [...player.extraCharacterRevealedIndexes]
+            : [],
+        }));
+        const player = next[mySeatIndex];
+
+        if (!player) {
+          return prev;
+        }
+
+        next[mySeatIndex] = {
+          ...applyCost(player, cost),
+          extraSpecifiedCount:
+            Number(player.extraSpecifiedCount || 0) +
+            hiddenSymbolIndexes.length,
+          extraCharacterRevealedIndexes: [
+            ...player.extraCharacterRevealedIndexes,
+            ...hiddenSymbolIndexes,
+          ],
+        };
+
+        return next;
+      });
+
+      setExtraCharacterPurchaseMode(null);
+      setExtraCharacterSelecting(false);
+      setShowExtraCharacterShop(false);
+      setMessage(
+        `ベリー5を使って、記号を${hiddenSymbolIndexes.length}文字公開しました。`
+      );
+      addActionHistory(
+        `${myPlayer?.name || `プレイヤー${mySeatIndex + 1}`}がエクストラの記号を全公開（ベリー5）`
+      );
       return;
     }
 
@@ -10389,7 +10471,7 @@ extraCharacterBoard.map(
 
         <div style={styles.extraCharacterFooter}>
         <div>
-          記号は最初から公開
+          記号も1文字としてカウント
           <br />
           購入した文字は自分だけ公開
         </div>
@@ -13481,6 +13563,56 @@ onClick={() =>
                   style={styles.extraCharacterPurchaseCost}
                 >
                   ×7
+                </div>
+              </button>
+
+              <button
+                type="button"
+                style={styles.extraCharacterPurchaseCard}
+                onClick={() =>
+                  handleExtraCharacterPurchase(
+                    'berry5Symbols'
+                  )
+                }
+              >
+                <div
+                  style={styles.extraCharacterPurchaseIcon}
+                >
+                  <img
+                    src="/saikoro/berry.png"
+                    alt="ベリー"
+                    style={
+                      styles.extraCharacterPurchaseImage
+                    }
+                  />
+                </div>
+
+                <div
+                  style={styles.extraCharacterPurchaseMain}
+                >
+                  <div
+                    style={
+                      styles.extraCharacterPurchaseName
+                    }
+                  >
+                    記号をすべて公開
+                  </div>
+
+                  <div
+                    style={
+                      styles.extraCharacterPurchaseDetail
+                    }
+                  >
+                    隠れている記号を
+                    <strong>すべて</strong>
+                    公開
+                  </div>
+                </div>
+
+                <div
+                  style={styles.extraCharacterPurchaseCost}
+                >
+                  ×5
                 </div>
               </button>
 

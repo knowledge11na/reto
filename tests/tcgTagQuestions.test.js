@@ -15,6 +15,9 @@ test('tag questions judge all four formats and alternative answers', () => {
   assert.equal(text.check(' 別解 '), true);
   assert.equal(text.check('誤答'), false);
 
+  const normalizedText = makeTagQuestion(row('text', '正解', [], ['ＡＢＣ']), '空島');
+  assert.equal(normalizedText.check('abc'), true);
+
   const single = makeTagQuestion(row('single', 'A', ['A', 'B', 'C'], ['B']), '空島');
   assert.equal(single.check('B'), true);
   assert.equal(single.check('C'), false);
