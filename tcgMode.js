@@ -2776,7 +2776,17 @@ function pendingView(game, viewer) {
     total: p.ms || QUIZ_MS,
   };
   if (p.kind === 'quiz') {
-    return { ...base, title: p.title, genre: p.genre, lines: p.lines, step: p.step, quizId: p.quizId, type: p.q.type || 'text', options: p.q.options };
+    return {
+      ...base,
+      title: p.title,
+      genre: p.genre,
+      lines: p.lines,
+      step: p.step,
+      quizId: p.quizId,
+      answererName: game.seats[p.owner]?.name || 'プレイヤー',
+      type: p.q.type || 'text',
+      options: p.q.options,
+    };
   }
   if (p.kind === 'loading') return { ...base, title: p.title };
   if (p.kind === 'choose') {
@@ -3247,17 +3257,18 @@ export function setupTcgMode(io, { questionLoader = loadTagQuestion } = {}) {
           socket.emit('tcg:error', { message: 'フリーマッチの参加者として入室してください。', fatal: true });
           return;
         }
+        const invitedName = game.lobby.names?.get(token);
         let member = game.lobby.members.find((m) => game.lobby.tokens ? m.token === token : m.clientId === clientId);
         if (!member) {
           if (game.phase !== 'waiting' || game.lobby.members.length >= game.lobby.expected) {
             socket.emit('tcg:error', { message: 'この部屋はすでに満員です。', fatal: true });
             return;
           }
-          member = { clientId: game.lobby.tokens ? token : clientId, token, name, socketId: socket.id, role: null, deck: null };
+          member = { clientId: game.lobby.tokens ? token : clientId, token, name: invitedName || name, socketId: socket.id, role: null, deck: null };
           game.lobby.members.push(member);
         } else {
           member.socketId = socket.id;
-          member.name = name;
+          member.name = invitedName || name;
         }
         socket.data.tcgRoom = roomId;
         socket.data.tcgClientId = member.clientId;
@@ -3507,7 +3518,7 @@ export function setupTcgMode(io, { questionLoader = loadTagQuestion } = {}) {
   });
 
   return {
-    prepareFreeRoom(roomId, expected, tokens = null) {
+    prepareFreeRoom(roomId, expected, participants = null) {
       const previous = games.get(String(roomId));
       if (previous && previous.phase !== 'finished') return false;
       if (previous) {
@@ -3516,7 +3527,21 @@ export function setupTcgMode(io, { questionLoader = loadTagQuestion } = {}) {
         clearTimeout(previous.cpuTimer);
       }
       const game = createGame(String(roomId), questionLoader);
-      game.lobby = { expected, members: [], error: '', tokens: tokens ? new Set(tokens) : null };
+      const tokens = participants?.map((participant) =>
+        typeof participant === 'string' ? participant : String(participant?.token || '')
+      ).filter(Boolean);
+      const names = new Map(
+        (participants || [])
+          .filter((participant) => typeof participant !== 'string' && participant?.token && participant?.name)
+          .map((participant) => [String(participant.token), String(participant.name).slice(0, 20)])
+      );
+      game.lobby = {
+        expected,
+        members: [],
+        error: '',
+        tokens: participants ? new Set(tokens || []) : null,
+        names,
+      };
       games.set(game.roomId, game);
       return true;
     },

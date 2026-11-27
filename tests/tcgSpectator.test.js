@@ -76,7 +76,11 @@ test('three participants must choose two players and one spectator', (t) => {
 
 test('only invited participants can enter a protected room', (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  const { join } = harness('protected-test', 3, ['token-a', 'token-b', 'token-c']);
+  const { join } = harness('protected-test', 3, [
+    { token: 'token-a', name: 'Room Host' },
+    { token: 'token-b', name: 'Room Guest' },
+    { token: 'token-c', name: 'Room Viewer' },
+  ]);
   const outsider = join('outsider', 'invalid');
   assert.equal(outsider.errors.length, 1);
   const a = join('a', 'token-a');
@@ -87,6 +91,10 @@ test('only invited participants can enter a protected room', (t) => {
   b.send('tcg:select-role', { role: 'player', deck: STANDARD_DECK });
   c.send('tcg:select-role', { role: 'spectator' });
   assert.equal(c.state.spectator, true);
+  assert.equal(a.state.me.name, 'Room Host');
+  assert.equal(a.state.opp.name, 'Room Guest');
+  assert.equal(c.state.me.name, 'Room Host');
+  assert.equal(c.state.opp.name, 'Room Guest');
   assert.equal(outsider.state, undefined);
   a.send('tcg:surrender');
 });

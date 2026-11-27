@@ -1201,8 +1201,15 @@ export default function TcgPage() {
 
       {oppQuizView && (
         <div className="opp-quiz">
-          <b>相手が回答中：{pending.title}</b>
+          <b>{pending.answererName || '相手'}が回答中：{pending.title}</b>
           <div>【{pending.genre}】{pending.lines.join(' ／ ')}</div>
+          {['single', 'multi', 'order'].includes(pending.type) && pending.options?.length > 0 && (
+            <div className="opp-quiz-options" aria-label="選択肢">
+              {pending.options.map((option, i) => (
+                <span key={i}>{option}</span>
+              ))}
+            </div>
+          )}
           <div className="timer"><span style={{ width: `${pct}%` }} /></div>
         </div>
       )}
@@ -1582,6 +1589,8 @@ body { margin: 0; background: #eaf3ff; }
 .timer { height: 8px; border-radius: 4px; background: #d3e0f0; overflow: hidden; }
 .timer span { display: block; height: 100%; background: linear-gradient(90deg, #f06a6a, #f5c76b, #5fd6a2); transition: width 0.25s linear; }
 .opp-quiz { position: fixed; left: 50%; top: 10px; transform: translateX(-50%); width: min(620px, 90vw); padding: 10px 14px; border: 1px solid #d98585; border-radius: 10px; background: rgba(255,236,238,0.97); color: #3a1f28; font-size: 13px; z-index: 40; display: flex; flex-direction: column; gap: 6px; }
+.opp-quiz-options { display: flex; flex-wrap: wrap; gap: 6px; }
+.opp-quiz-options span { padding: 3px 8px; border: 1px solid #d9a6ac; border-radius: 6px; background: #fff; }
 
 .atk-arrow { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 70; filter: drop-shadow(0 0 4px rgba(0,0,0,0.4)); }
 .atk-line { stroke-dasharray: 1; stroke-dashoffset: 1; animation: atk-draw 0.45s ease-out forwards; }

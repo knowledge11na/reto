@@ -1543,9 +1543,10 @@ room.players.set(
         }
         const participants = Array.from(room.players.values()).map((player) => ({
           socketId: player.socketId,
+          name: player.name,
           token: randomBytes(24).toString("hex"),
         }));
-        if (!tcgMode.prepareFreeRoom(safeRoomId, count, participants.map((p) => p.token))) {
+        if (!tcgMode.prepareFreeRoom(safeRoomId, count, participants)) {
           socket.emit("free:error", { message: "この部屋のTCGはすでに開始しています。" });
           return;
         }

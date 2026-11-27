@@ -239,6 +239,9 @@ test('Vergo blocks and permanently reduces an opposing character before battle',
   assert.equal(b.state.pending.type, 'multi');
   assert.equal(b.state.pending.genre, 'タグ【パンクハザード】');
   assert.equal(b.state.pending.reveal, undefined);
+  assert.equal(a.state.pending.mine, false);
+  assert.equal(a.state.pending.answererName, 'b');
+  assert.deepEqual(a.state.pending.options, b.state.pending.options);
   b.send('tcg:answer', { text: ['C', 'A'] });
   b.send('tcg:choose', { targetId: attacker.id });
   assert.equal(a.state.me.board[0].power, 4);
