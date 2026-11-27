@@ -30,18 +30,36 @@ import {
 
 const BOARD_SIZE = 5;
 const DECKS_KEY = 'tcg_custom_decks';
+const INITIAL_DECKS = [
+  { id: 'standard', name: 'スタンダードデッキ', cards: STANDARD_DECK, allowedCards: STANDARD_CARD_POOL, fixed: true },
+  { id: 'villains', name: 'ヴィランズデッキ', cards: VILLAINS_DECK, allowedCards: VILLAINS_CARD_POOL, fixed: true },
+  { id: 'revolutionary', name: '革命軍デッキ', cards: REVOLUTIONARY_DECK, allowedCards: REVOLUTIONARY_CARD_POOL, fixed: true },
+  { id: 'world', name: '世界会議デッキ', cards: WORLD_DECK, allowedCards: WORLD_CARD_POOL, fixed: true },
+  { id: 'kid', name: 'キッド海賊団デッキ', cards: KID_DECK, allowedCards: KID_CARD_POOL, fixed: true },
+  { id: 'prisoner', name: '囚人デッキ', cards: PRISONER_DECK, allowedCards: PRISONER_CARD_POOL, fixed: true },
+  { id: 'shabondy', name: 'シャボン舞う諸島デッキ', cards: SHABONDY_DECK, allowedCards: SHABONDY_CARD_POOL, fixed: true },
+];
 
 function loadCustomDecks() {
   try {
     const list = JSON.parse(localStorage.getItem(DECKS_KEY) || '[]');
-    return list
-        .map((d) => ({
-          id: String(d.id),
-          name: String(d.name || 'マイデッキ'),
-          cards: normalizeDeck(d.cards),
-          allowedCards: Array.isArray(d.allowedCards) ? d.allowedCards.filter((id) => CARD_DEFS[id]) : null,
-        }))
-        .filter((d) => d.cards);
+    return list.map((d) => {
+      const allowedCards = Array.isArray(d.allowedCards)
+        ? d.allowedCards.filter((id) => CARD_DEFS[id])
+        : null;
+      const kind = ['initial-edit', 'new'].includes(d.kind)
+        ? d.kind
+        : allowedCards && ALL_DECK_CARDS.some((id) => !allowedCards.includes(id))
+          ? 'initial-edit'
+          : 'new';
+      return {
+        id: String(d.id),
+        name: String(d.name || 'マイデッキ'),
+        cards: normalizeDeck(d.cards),
+        allowedCards,
+        kind,
+      };
+    }).filter((d) => d.cards);
   } catch {
     return [];
   }
@@ -263,6 +281,7 @@ function CardArt({ defId }) {
 function DeckSelect({ onStart, onBack, editOnly = false, lobby, onSpectate, connection, error }) {
   const [custom, setCustom] = useState([]);
   const [selected, setSelected] = useState('standard');
+  const [category, setCategory] = useState('initial');
   const [editing, setEditing] = useState(null); // { id, name, cards }
 
   // localStorage はクライアントでのみ読めるため、マウント後に非同期で読み込む（SSRとの不一致を避ける）
@@ -276,29 +295,36 @@ function DeckSelect({ onStart, onBack, editOnly = false, lobby, onSpectate, conn
     };
   }, []);
 
-  const decks = [
-    { id: 'standard', name: 'スタンダードデッキ', cards: STANDARD_DECK, allowedCards: STANDARD_CARD_POOL, fixed: true },
-    { id: 'villains', name: 'ヴィランズデッキ', cards: VILLAINS_DECK, allowedCards: VILLAINS_CARD_POOL, fixed: true },
-    { id: 'revolutionary', name: '革命軍デッキ', cards: REVOLUTIONARY_DECK, allowedCards: REVOLUTIONARY_CARD_POOL, fixed: true },
-    { id: 'world', name: '世界会議デッキ', cards: WORLD_DECK, allowedCards: WORLD_CARD_POOL, fixed: true },
-    { id: 'kid', name: 'キッド海賊団デッキ', cards: KID_DECK, allowedCards: KID_CARD_POOL, fixed: true },
-    { id: 'prisoner', name: '囚人デッキ', cards: PRISONER_DECK, allowedCards: PRISONER_CARD_POOL, fixed: true },
-    { id: 'shabondy', name: 'シャボン舞う諸島デッキ', cards: SHABONDY_DECK, allowedCards: SHABONDY_CARD_POOL, fixed: true },
-    ...custom,
-  ];
-  const current = decks.find((d) => d.id === selected) || decks[0];
+  const categoryDecks = category === 'initial'
+    ? INITIAL_DECKS
+    : custom.filter((d) => d.kind === category);
+  const current = categoryDecks.find((d) => d.id === selected) || categoryDecks[0];
 
   const persist = (list) => {
     setCustom(list);
     saveCustomDecks(list);
   };
 
+  const changeCategory = (nextCategory) => {
+    setCategory(nextCategory);
+    const first = nextCategory === 'initial'
+      ? INITIAL_DECKS[0]
+      : custom.find((d) => d.kind === nextCategory);
+    setSelected(first?.id || '');
+  };
+
   const startEdit = (deck) => {
+    const name = deck.kind === 'new'
+      ? deck.name
+      : deck.fixed
+        ? `${deck.name}のコピー`
+        : deck.name;
     setEditing({
       id: deck.fixed ? null : deck.id,
-      name: deck.fixed ? `${deck.name}のコピー` : deck.name,
+      name,
       cards: { ...deck.cards },
       allowedCards: [...new Set([...(deck.allowedCards || ALL_DECK_CARDS), ...EXPANSION_1_CARDS])],
+      kind: deck.kind || (deck.fixed ? 'initial-edit' : 'new'),
     });
   };
 
@@ -309,8 +335,10 @@ function DeckSelect({ onStart, onBack, editOnly = false, lobby, onSpectate, conn
       name: editing.name.trim().slice(0, 20) || 'マイデッキ',
       cards: editing.cards,
       allowedCards: editing.allowedCards,
+      kind: editing.kind,
     };
     persist(editing.id ? custom.map((d) => (d.id === id ? entry : d)) : [...custom, entry]);
+    setCategory(entry.kind);
     setSelected(id);
     setEditing(null);
   };
@@ -318,8 +346,18 @@ function DeckSelect({ onStart, onBack, editOnly = false, lobby, onSpectate, conn
   const removeDeck = (deck) => {
     if (!window.confirm(`「${deck.name}」を削除しますか？`)) return;
     persist(custom.filter((d) => d.id !== deck.id));
+    setCategory('initial');
     setSelected('standard');
   };
+
+  const startNewDeck = () =>
+    startEdit({
+      name: '新しいデッキ',
+      cards: {},
+      fixed: true,
+      kind: 'new',
+      allowedCards: ALL_DECK_CARDS,
+    });
 
   if (editing) {
     const total = sumCards(editing.cards);
@@ -410,41 +448,67 @@ function DeckSelect({ onStart, onBack, editOnly = false, lobby, onSpectate, conn
           {lobby.expected === 3 && <button className="btn" disabled={connection !== 'connected'} onClick={onSpectate}>観戦する</button>}
         </div>
       )}
-      <div className="deck-list">
-        {decks.map((d) => (
-          <button
-            type="button"
-            key={d.id}
-            className={`deck-entry ${current.id === d.id ? 'selected' : ''}`}
-            onClick={() => setSelected(d.id)}
-          >
-            <b>{d.name}</b>
-            <span>{sumCards(d.cards)}枚</span>
-          </button>
-        ))}
+      <div className="deck-select-row">
+        <label className="deck-select-label">
+          デッキの種類
+          <select value={category} onChange={(e) => changeCategory(e.target.value)}>
+            <option value="initial">初期デッキ（実装済み）</option>
+            <option value="initial-edit">初期デッキ編集</option>
+            <option value="new">完全新規デッキ</option>
+          </select>
+        </label>
+        {categoryDecks.length > 0 && (
+          <label className="deck-select-label">
+            デッキ
+            <select value={current.id} onChange={(e) => setSelected(e.target.value)}>
+              {categoryDecks.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.name}（{sumCards(d.cards)}枚）
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
       </div>
-      <div className="deck-detail">
-        <div className="deck-cards">
-          {Object.entries(current.cards).map(([id, n]) => (
-            <div key={id} className="deck-mini">
-              <CardArt defId={id} />
-              <span>{CARD_DEFS[id].name} ×{n}</span>
-            </div>
-          ))}
-        </div>
-        <div className="deck-actions">
-          {!editOnly && (
-            <button className="btn end" disabled={!!lobby && connection !== 'connected'} onClick={() => onStart(current.cards)}>このデッキで対戦</button>
-          )}
-          <button className="btn" onClick={() => startEdit(current)}>
-            {current.fixed ? 'コピーして編集' : '編集'}
-          </button>
-          <button className="btn" onClick={() => startEdit({ name: '新しいデッキ', cards: {}, fixed: true, allowedCards: ALL_DECK_CARDS })}>完全新規作成</button>
-          {!current.fixed && (
-            <button className="btn ghost" onClick={() => removeDeck(current)}>削除</button>
+      {!current && (
+        <div className="deck-empty" role="status">
+          {category === 'initial-edit' ? (
+            <>
+              <p>編集デッキはまだありません。初期デッキを選び、「コピーして編集」から作成できます。</p>
+              <button className="btn" onClick={() => changeCategory('initial')}>初期デッキを選ぶ</button>
+            </>
+          ) : (
+            <>
+              <p>完全新規デッキはまだありません。</p>
+              <button className="btn end" onClick={startNewDeck}>完全新規デッキを作成</button>
+            </>
           )}
         </div>
-      </div>
+      )}
+      {current && (
+        <div className="deck-detail">
+          <div className="deck-cards">
+            {Object.entries(current.cards).map(([id, n]) => (
+              <div key={id} className="deck-mini">
+                <CardArt defId={id} />
+                <span>{CARD_DEFS[id].name} ×{n}</span>
+              </div>
+            ))}
+          </div>
+          <div className="deck-actions">
+            {!editOnly && (
+              <button className="btn end" disabled={!!lobby && connection !== 'connected'} onClick={() => onStart(current.cards)}>このデッキで対戦</button>
+            )}
+            <button className="btn" onClick={() => startEdit(current)}>
+              {current.fixed ? 'コピーして編集' : '編集'}
+            </button>
+            {category === 'new' && <button className="btn" onClick={startNewDeck}>完全新規作成</button>}
+            {!current.fixed && (
+              <button className="btn ghost" onClick={() => removeDeck(current)}>削除</button>
+            )}
+          </div>
+        </div>
+      )}
     </main>
   );
 }
@@ -1536,10 +1600,11 @@ body { margin: 0; background: #eaf3ff; }
 .deck-name { padding: 8px 10px; border: 1px solid #8aa3c2; border-radius: 8px; font-size: 15px; background: #fff; color: #1d2b3f; }
 .deck-total { font-weight: bold; font-size: 18px; color: #c0392b; }
 .deck-total.ok { color: #1f8f62; }
-.deck-list { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 16px; }
-.deck-entry { display: flex; flex-direction: column; gap: 4px; padding: 12px 18px; border: 2px solid #b7cde6; border-radius: 10px; background: #fff; color: inherit; font: inherit; cursor: pointer; text-align: left; }
-.deck-entry.selected { border-color: #3fb584; box-shadow: 0 0 10px rgba(63,181,132,0.5); }
-.deck-entry span { font-size: 12px; color: #5d7391; }
+.deck-select-row { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
+.deck-select-label { display: flex; flex-direction: column; gap: 5px; font-size: 13px; font-weight: bold; }
+.deck-select-label select { min-width: 220px; padding: 9px 10px; border: 1px solid #8aa3c2; border-radius: 8px; background: #fff; color: #1d2b3f; font: inherit; }
+.deck-empty { padding: 16px; border: 1px solid #b7cde6; border-radius: 12px; background: rgba(255,255,255,0.85); }
+.deck-empty p { margin: 0 0 12px; }
 .deck-detail { padding: 14px; border: 1px solid #b7cde6; border-radius: 12px; background: rgba(255,255,255,0.85); }
 .deck-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 10px; margin-bottom: 14px; }
 .deck-mini { display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 12px; font-weight: bold; text-align: center; }
