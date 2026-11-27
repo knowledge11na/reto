@@ -10,7 +10,9 @@ function cleanStr(v) {
 }
 
 function toNum(v) {
-  const n = Number(String(v ?? '').trim());
+  const text = String(v ?? '').trim();
+  if (!text) return null;
+  const n = Number(text);
   return Number.isFinite(n) ? n : null;
 }
 

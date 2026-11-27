@@ -306,6 +306,7 @@ export default function ChallengePlayPage() {
         question_id: qid,
         text: currentQuestion.question || currentQuestion.text || '',
         userAnswerText: isTimeUp ? '（時間切れ）' : userAnswerTextForReport,
+        isCorrect,
         correctAnswerText:
           (Array.isArray(getCorrectArray(currentQuestion)) &&
             (currentQuestion.type === 'multi' ||

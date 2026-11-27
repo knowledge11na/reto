@@ -488,6 +488,7 @@ export default function SoloBossPlayPage() {
         text: currentQuestion.question || currentQuestion.text || '',
         userAnswerText: userAnswerTextForReport,
         correctAnswerText: correctText,
+        isCorrect,
       },
     ]);
 

@@ -961,6 +961,7 @@ export default function KnowledgeTowerPage() {
       text: q.question || q.text || '',
       userAnswerText,
       correctAnswerText: String(correctText ?? ''),
+      isCorrect,
     };
 
     // ★ 不正解（or 時間切れ）は「間違えた問題リスト」へ登録（数値IDのみ）

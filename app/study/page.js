@@ -72,6 +72,16 @@ export default function StudyMenuPage() {
   </Link>
 </div>
 
+          <div className="rounded-2xl border border-emerald-500 bg-emerald-50 px-3 py-3 shadow-sm">
+            <Link
+              href="/study/before"
+              className="block hover:bg-emerald-100 rounded-2xl -mx-3 -my-3 px-3 py-3 transition"
+            >
+              <p className="text-sm font-bold text-emerald-900">何年前</p>
+              <p className="text-[11px] text-emerald-950 leading-tight mt-1">出来事が何年前か学習・仕分け</p>
+            </Link>
+          </div>
+
           {/* 表紙 */}
           <div className="rounded-2xl border border-amber-500 bg-amber-50 px-3 py-3 shadow-sm">
             <Link

@@ -258,6 +258,7 @@ export default function SniperSoloPage() {
         question_id: current.id,
         text: current.text || '',
         userAnswerText: chosen ?? '',
+        isCorrect,
         correctAnswerText:
           current.correctAnswerText ||
           current.correctOptions.join(' / ') ||

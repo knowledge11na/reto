@@ -1,5 +1,9 @@
 This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
 
+## 学習：何年前
+
+学習メニューの「何年前」では、`data/before.xlsx` の先頭シートのA列（出来事）とB列（何年前の数値）を使用します。範囲・問題数・順番を選んで数字で回答し、終了後にその回の不正解だけを復習できます。仕分けゲームでは同じ設定で出来事を年数ごとに分類できます。
+
 ## TCG
 
 デッキ編集では、どのデッキから編集しても「拡張パック第1弾」のカードを追加できます。

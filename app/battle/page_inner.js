@@ -326,7 +326,7 @@ const [myTeam, setMyTeam] = useState([]); // CPUマッチング画面用：自�
 
 
   // 不備報告用：履歴追加
-  const pushHistory = (userAnswerText) => {
+  const pushHistory = (userAnswerText, isCorrect) => {
     if (!currentQuestion) return;
     setAnswerHistory((prev) => [
       ...prev,
@@ -335,6 +335,7 @@ const [myTeam, setMyTeam] = useState([]); // CPUマッチング画面用：自�
         text: currentQuestion.text || '',
         userAnswerText,
         correctAnswerText: getDisplayAnswer(currentQuestion),
+        isCorrect,
       },
     ]);
   };
@@ -823,7 +824,7 @@ useEffect(() => {
       correctAnswer: getDisplayAnswer(currentQuestion),
     });
 
-    pushHistory('（時間切れ）');
+    pushHistory('（時間切れ）', false);
     logMistake(currentQuestion);
 
     sendAnswer(false, limit);
@@ -1070,7 +1071,7 @@ useEffect(() => {
       correctAnswer: getDisplayAnswer(currentQuestion),
     });
 
-    pushHistory(opt);
+    pushHistory(opt, isCorrect);
 
     if (!isCorrect) {
       logMistake(currentQuestion);
@@ -1106,7 +1107,7 @@ useEffect(() => {
       correctAnswer: getDisplayAnswer(currentQuestion),
     });
 
-    pushHistory(sel.join(' / '));
+    pushHistory(sel.join(' / '), isCorrect);
 
     if (!isCorrect) {
       logMistake(currentQuestion);
@@ -1144,7 +1145,7 @@ useEffect(() => {
       correctAnswer: getDisplayAnswer(currentQuestion),
     });
 
-    pushHistory(sel.join(' → '));
+    pushHistory(sel.join(' → '), isCorrect);
 
     if (!isCorrect) {
       logMistake(currentQuestion);
@@ -1184,7 +1185,7 @@ useEffect(() => {
       correctAnswer: getDisplayAnswer(currentQuestion),
     });
 
-    pushHistory(inputRaw || '');
+    pushHistory(inputRaw || '', isCorrect);
 
     if (!isCorrect) {
       logMistake(currentQuestion);

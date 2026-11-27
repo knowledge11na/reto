@@ -354,7 +354,7 @@ export default function WhoIsPlayPage() {
     setTimeout(() => inputRef.current?.focus(), 0);
   };
 
-  const pushHistory = (userAnswerText, correctAnswerText) => {
+  const pushHistory = (userAnswerText, correctAnswerText, isCorrect) => {
     const qid = current?.id ?? null;
     setAnswerHistory((prev) => [
       ...prev,
@@ -363,6 +363,7 @@ export default function WhoIsPlayPage() {
         text: `【私は誰でしょう】\n${hintsAll.map((h, i) => `ヒント${i + 1}: ${h}`).join('\n')}`,
         userAnswerText,
         correctAnswerText: String(correctAnswerText ?? ''),
+        isCorrect,
       },
     ]);
   };
@@ -395,7 +396,7 @@ export default function WhoIsPlayPage() {
     setLastCorrect(ok);
     setPhase('show-answer');
 
-    pushHistory(giveUp ? '（ギブアップ）' : answer || '（未入力）', current.answer);
+    pushHistory(giveUp ? '（ギブアップ）' : answer || '（未入力）', current.answer, ok);
 
     if (ok) {
       setCorrectCount((c) => c + 1);

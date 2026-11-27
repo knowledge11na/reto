@@ -448,6 +448,7 @@ export default function DungeonPage() {
       .map((i) => question.choices[i]);
 
     const correctTexts = question.correctTexts || [];
+    const isCorrect = !fromTimeout && isMultiCorrect(question, userSelected);
 
     // 履歴（不備報告用）
     setAnswerHistory((prev) => [
@@ -461,6 +462,7 @@ export default function DungeonPage() {
           ? '（時間切れ・未回答）'
           : '（未選択）',
         correctAnswerText: correctTexts.join(' / '),
+        isCorrect,
       },
     ]);
 
@@ -480,9 +482,6 @@ export default function DungeonPage() {
     setChoiceFeedback({ correctSelected, wrongSelected });
 
     // 完全一致判定
-    const isCorrect =
-      !fromTimeout && isMultiCorrect(question, userSelected);
-
     if (isCorrect) {
       // ===== 正解：魔法ぶっぱ（派手エフェクト） =====
       const type = pickRandom(MAGIC_TYPES);

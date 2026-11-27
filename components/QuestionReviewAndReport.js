@@ -11,6 +11,7 @@ import { useState } from 'react';
  *       text: string,
  *       userAnswerText?: string,
  *       correctAnswerText?: string,
+ *       isCorrect?: boolean,
  *     }
  *   ]
  * - sourceMode: 'rate' | 'free' | 'challenge'
@@ -25,18 +26,16 @@ export default function QuestionReviewAndReport({
   battleId = null,
   challengeRunId = null,
 }) {
-  const [selectedQuestionId, setSelectedQuestionId] = useState(null);
+  const [selectedIndex, setSelectedIndex] = useState(null);
   const [comment, setComment] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [successMsg, setSuccessMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
 
-  const selectedQuestion = questions?.find(
-    (q) => q.question_id === selectedQuestionId
-  );
+  const selectedQuestion = selectedIndex == null ? null : questions?.[selectedIndex];
 
   const handleSubmit = async () => {
-    if (!selectedQuestionId || !comment.trim()) {
+    if (!selectedQuestion?.question_id || !comment.trim()) {
       setErrorMsg('報告する問題とコメントを入力してください。');
       return;
     }
@@ -47,7 +46,7 @@ export default function QuestionReviewAndReport({
       setSuccessMsg('');
 
       const payload = {
-        question_id: selectedQuestionId,
+        question_id: selectedQuestion.question_id,
         source_mode: sourceMode,
         comment: comment.trim(),
       };
@@ -75,7 +74,7 @@ export default function QuestionReviewAndReport({
 
       setSuccessMsg('不備報告を送信しました。ご協力ありがとうございます。');
       setComment('');
-      setSelectedQuestionId(null);
+      setSelectedIndex(null);
     } catch (err) {
       console.error(err);
       setErrorMsg(err.message || '送信中にエラーが発生しました');
@@ -105,15 +104,20 @@ export default function QuestionReviewAndReport({
            <button
             key={`${q.question_id ?? 'noid'}-${idx}`}
              type="button"
-             onClick={() => setSelectedQuestionId(q.question_id)}
+             onClick={() => setSelectedIndex(idx)}
+             aria-pressed={selectedIndex === idx}
              className={`w-full rounded-lg border px-2 py-2 text-left text-xs ${
-               selectedQuestionId === q.question_id
-                 ? 'border-sky-400 bg-sky-50'
-                 : 'border-slate-200 bg-slate-50'
+               q.isCorrect === false
+                 ? 'border-rose-300 bg-rose-50 shadow-[0_0_10px_rgba(251,113,133,0.3)]'
+                 : selectedIndex === idx
+                   ? 'border-sky-400 bg-sky-50'
+                   : 'border-slate-200 bg-slate-50'
+             } ${
+               selectedIndex === idx && q.isCorrect === false ? 'ring-2 ring-sky-400' : ''
              }`}
            >
             <div className="mb-0.5 text-[10px] text-slate-500">
-              問題ID: {q.question_id}
+              問題ID: {q.question_id} {q.isCorrect === false && <span className="font-bold text-rose-700">不正解</span>}
             </div>
             <div className="truncate text-xs text-slate-900">
               {q.text}

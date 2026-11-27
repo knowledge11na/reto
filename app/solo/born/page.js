@@ -318,6 +318,7 @@ export default function BornSoloPage() {
           text: `${char.name}`,
           userAnswerText: `${userZone}`,
           correctAnswerText: `${zoneLabel(char.zone)}（${bornLabel(char.born)}）`,
+          isCorrect: reason === '間違えた仕切りに入れた' ? false : undefined,
         },
       ]);
     }
@@ -738,6 +739,7 @@ export default function BornSoloPage() {
         text: `${ch.name}`,
         userAnswerText: `${userZone}`,
         correctAnswerText: `${zoneLabel(ch.zone)}（${bornLabel(ch.born)}）`,
+        isCorrect: hit.key === ch.zone,
       },
     ]);
 

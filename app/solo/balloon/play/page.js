@@ -426,6 +426,7 @@ export default function BalloonPlayPage() {
                   text: q.text || '',
                   userAnswerText: '（上空に逃げた）',
                   correctAnswerText: String(q.answerText ?? ''),
+                  isCorrect: false,
                 },
               ]);
             }
@@ -472,6 +473,7 @@ export default function BalloonPlayPage() {
           text: q.text || '',
           userAnswerText: answerInput || '（回答記録なし）',
           correctAnswerText: String(q.answerText ?? ''),
+          isCorrect: true,
         },
       ]);
     }

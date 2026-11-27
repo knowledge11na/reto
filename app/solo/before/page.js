@@ -857,6 +857,7 @@ export default function BeforePacmanPage() {
             text: `順番ミス`,
             userAnswerText: `${wrongPellet.letter}：${wrongPellet.event}（${wrongPellet.yearsAgo}年前）`,
             correctAnswerText: `${expectedNow.letter}：${expectedNow.event}（${expectedNow.yearsAgo}年前）`,
+            isCorrect: false,
           });
         }
       }
@@ -1088,6 +1089,7 @@ export default function BeforePacmanPage() {
                   text: `順番OK`,
                   userAnswerText: `${pelletHere.letter}：${pelletHere.event}（${pelletHere.yearsAgo}年前）`,
                   correctAnswerText: `${pelletHere.letter}：${pelletHere.event}（${pelletHere.yearsAgo}年前）`,
+                  isCorrect: true,
                 },
               ];
             });

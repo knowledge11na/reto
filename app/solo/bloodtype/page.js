@@ -318,6 +318,7 @@ export default function BloodtypeSoloPage() {
           text: `${char.name}`,
           userAnswerText: `${userZone}`,
           correctAnswerText: `${zoneLabel(char.zone)}（${bloodLabel(char.blood)}）`,
+          isCorrect: reason === '間違えた仕切りに入れた' ? false : undefined,
         },
       ]);
     }
@@ -727,6 +728,7 @@ export default function BloodtypeSoloPage() {
         text: `${ch.name}`,
         userAnswerText: `${userZone}`,
         correctAnswerText: `${zoneLabel(ch.zone)}（${bloodLabel(ch.blood)}）`,
+        isCorrect: hit.key === ch.zone,
       },
     ]);
 

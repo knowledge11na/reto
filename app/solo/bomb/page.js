@@ -240,6 +240,7 @@ export default function BombSoloPage() {
         text: q.text,
         userAnswerText: userOrderText,
         correctAnswerText: correctOrderText,
+        isCorrect: success,
       },
     ]);
 

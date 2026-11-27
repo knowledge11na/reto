@@ -192,6 +192,7 @@ export default function MeteorSoloPage() {
                   text: q.text || q.question || '',
                   userAnswerText: '（時間切れ）',
                   correctAnswerText: String(q.answerText ?? ''),
+                  isCorrect: false,
                 },
               ]);
             }
@@ -242,6 +243,7 @@ export default function MeteorSoloPage() {
           text: q.text || q.question || '',
           userAnswerText: answerInput || '（回答記録なし）',
           correctAnswerText: String(q.answerText ?? ''),
+          isCorrect: true,
         },
       ]);
     }

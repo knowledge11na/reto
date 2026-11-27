@@ -422,6 +422,7 @@ setAnswerHistory((prev) => [
     text: `${char.name}`,
     userAnswerText: `${userZone}`,
     correctAnswerText: `${char.age}歳`,
+    isCorrect: reason === '間違えた仕切りに入れた' ? false : undefined,
   },
 ]);
     }
@@ -878,6 +879,12 @@ add.push({
     if (!hit) return;
 
     const userZone = zoneLabel(hit.key, currentTargetsRef.current);
+    const correctAge = currentTargetsRef.current[
+      hit.key === 'NORTH' ? 0 :
+      hit.key === 'EAST' ? 1 :
+      hit.key === 'WEST' ? 2 :
+      hit.key === 'SOUTH' ? 3 : 4
+    ];
 
     setAnswerHistory((prev) => [
       ...prev,
@@ -886,21 +893,11 @@ add.push({
         text: `${ch.name}`,
         userAnswerText: `${userZone}`,
         correctAnswerText: `${ch.age}歳`,
+        isCorrect: Number(ch.age) === Number(correctAge),
       },
     ]);
 
 const currentTargets = currentTargetsRef.current;
-
-const correctTargets = currentTargetsRef.current;
-
-const correctAge =
-correctTargets[
- hit.key === 'NORTH' ? 0 :
- hit.key === 'EAST' ? 1 :
- hit.key === 'WEST' ? 2 :
- hit.key === 'SOUTH' ? 3 :
- 4
-];
 
 setTimeout(()=>{
 
