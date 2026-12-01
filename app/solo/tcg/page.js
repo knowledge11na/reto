@@ -14,6 +14,8 @@ const CPU_DECKS = [
   ['kid', 'キッド海賊団'],
   ['prisoner', '囚人'],
   ['shabondy', 'シャボン舞う諸島'],
+  ['walrus', 'セイウチの学校'],
+  ['shandia', 'シャンディア'],
 ];
 
 export default function SoloTcgMenu() {

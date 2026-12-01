@@ -23,6 +23,10 @@ import {
   PRISONER_CARD_POOL,
   SHABONDY_DECK,
   SHABONDY_CARD_POOL,
+  WALRUS_DECK,
+  WALRUS_CARD_POOL,
+  SHANDIA_DECK,
+  SHANDIA_CARD_POOL,
   ALL_DECK_CARDS,
   EXPANSION_1_CARDS,
   normalizeDeck,
@@ -38,6 +42,8 @@ const INITIAL_DECKS = [
   { id: 'kid', name: 'キッド海賊団デッキ', cards: KID_DECK, allowedCards: KID_CARD_POOL, fixed: true },
   { id: 'prisoner', name: '囚人デッキ', cards: PRISONER_DECK, allowedCards: PRISONER_CARD_POOL, fixed: true },
   { id: 'shabondy', name: 'シャボン舞う諸島デッキ', cards: SHABONDY_DECK, allowedCards: SHABONDY_CARD_POOL, fixed: true },
+  { id: 'walrus', name: 'セイウチの学校デッキ', cards: WALRUS_DECK, allowedCards: WALRUS_CARD_POOL, fixed: true },
+  { id: 'shandia', name: 'シャンディアデッキ', cards: SHANDIA_DECK, allowedCards: SHANDIA_CARD_POOL, fixed: true },
 ];
 
 function loadCustomDecks() {
@@ -123,6 +129,8 @@ function Hearts({ life, hp, maxHp }) {
 }
 
 const CARD_IMAGES = {
+  verse: '01',
+  mmaNika: '012', mmaLoki: '013', mmaMother: '014', mmaJormungandr: '011',
   mugicha: '0001',
   zori: '0002',
   dorobou: '0003',
@@ -257,6 +265,15 @@ const CARD_IMAGES = {
 };
 
 const CHARACTER_IMAGES = {
+  shKalgara: '0317', shSeto: '0320', shCoburn: '0325', shWyper: '0294',
+  shKamakiri: '0293', shGenbo: '0295', shBraham: '0296', shLaki: '0297',
+  shAisa: '0292', shChief: '0314', shWarashi: '0311', shYotsubane: '0309',
+  shMayushika: '0310', shMoose: '0321', shHerb: '0322', shChiya: '0319',
+  biblo: '1842', kiba: '1851', wolf: '1852', ripley: '1840', saul: '0427',
+  ange: '1835', colon: '1747', ilva: '1836', scald: '1843', orab: '1853',
+  karin: '1854', mag: '1838', ronya: '1837', bent: '1864', johanna: '1844',
+  bjorn: '1861', aegir: '1839', blade: '1850', mmaDraugr: '1858',
+  mmaThunder: '1857', mmaGhost: '1859', mmaFenrir: '1856', mmaNidhogg: '1855',
   klabautermann: '0298', orochi: '1342', vergo: '0804', ginny: '1792',
   kuma: '0267', beakRemark: '0708', humphrey: '0707', coffeeMonkeys: '0534',
   namida: '1386', hyogoro: '1329', bentham: '0172',
@@ -275,6 +292,43 @@ function CardArt({ defId }) {
         e.currentTarget.style.visibility = 'hidden';
       }}
     />
+  );
+}
+
+function CardText({ defId, text }) {
+  const [reference, setReference] = useState(null);
+  const description = text || CARD_DEFS[defId]?.text || '';
+  const transforms = { bellet: 'bellet2', sbShakuyaku: 'sbShakuyaku2', hyogoro: 'hyogoro2' };
+  const mma = Object.entries(CARD_DEFS).filter(([id]) => id.startsWith('mma'));
+  const pattern = /(にーずほっぐ|よるむんがんど|どらうぐる|かみなり|かあちゃん|ふぇんりる|おばけ|にか|ろき)（MMA）|変身する|ヴァース/g;
+  const nodes = [];
+  let last = 0;
+  for (const match of description.matchAll(pattern)) {
+    nodes.push(description.slice(last, match.index));
+    const target = match[1] ? mma.find(([, def]) => def.name === match[0])?.[0]
+      : match[0] === 'ヴァース' ? 'verse' : transforms[defId];
+    nodes.push(target
+      ? <button type="button" className="card-reference" key={match.index} onClick={() => setReference(target)}>{match[0]}</button>
+      : match[0]);
+    last = match.index + match[0].length;
+  }
+  nodes.push(description.slice(last));
+  const def = reference && CARD_DEFS[reference];
+  return (
+    <>
+      {nodes}
+      {def && (
+        <div className="card-reference-overlay" role="dialog" aria-modal="true" aria-label={`${def.name}のカード効果`}>
+          <div className="card-reference-modal">
+            <CardArt defId={reference} />
+            <b>{def.name}</b>
+            <div>COST {def.cost} / POWER {def.power}{def.blocker ? ' / ブロッカー' : ''}</div>
+            <p>{def.text}</p>
+            <button type="button" className="btn" onClick={() => setReference(null)}>閉じる</button>
+          </div>
+        </div>
+      )}
+    </>
   );
 }
 
@@ -394,6 +448,8 @@ function DeckSelect({ onStart, onBack, editOnly = false, lobby, onSpectate, conn
             ['キッド海賊団デッキ', KID_CARD_POOL],
             ['囚人デッキ', PRISONER_CARD_POOL],
             ['シャボン舞う諸島デッキ', SHABONDY_CARD_POOL],
+            ['セイウチの学校デッキ', WALRUS_CARD_POOL],
+            ['シャンディアデッキ', SHANDIA_CARD_POOL],
             ['拡張パック第1弾', EXPANSION_1_CARDS],
           ];
           const grouped = new Set(pools.flatMap(([, cards]) => cards));
@@ -414,7 +470,7 @@ function DeckSelect({ onStart, onBack, editOnly = false, lobby, onSpectate, conn
                 <div className="deck-art"><CardArt defId={id} /></div>
                 <div className="di-name">{def.name}</div>
                 <div className="di-stats">COST {def.cost} / POWER {def.power}{def.blocker ? ' / ブロッカー' : ''}</div>
-                <p className="di-text">{def.text}</p>
+                <div className="di-text"><CardText defId={id} text={def.text} /></div>
                 <div className="di-ctrl">
                   <button className="btn small" disabled={n <= 0} onClick={() => setCount(id, -1)}>−</button>
                   <b>{n}</b>
@@ -573,6 +629,7 @@ function BoardCard({ c, cls = '', onClick, onHover }) {
       <CardArt defId={c.defId} />
       <span className={nameClass(c.name)}>{c.name}</span>
       {c.blocker && <span className="c-tag">ブロッカー</span>}
+      {c.effectProtection && <span className="c-tag" title="相手キャラの破壊効果とパワーマイナス効果を無効化">耐性</span>}
       {c.hasAbility && (
         <span className={`c-tag ability ${c.abilityUsed ? 'used' : ''}`}>
           {c.abilityUsed ? '使用済' : '起動'}
@@ -1147,7 +1204,7 @@ export default function TcgPage() {
                 <span>POWER {detail.power}</span>
                 {detail.blocker && <span>ブロッカー</span>}
               </div>
-              <p className="d-text">{detail.text}</p>
+              <div className="d-text"><CardText defId={detail.defId} text={detail.text} /></div>
             </>
           ) : (
             <div className="d-note">カードにカーソルを合わせると効果が表示されます。</div>
@@ -1175,10 +1232,12 @@ export default function TcgPage() {
               {selectedChar.hasAbility && selectedChar.defId !== 'mugicha' && (
                 <button
                   className="btn"
-                  disabled={selectedChar.abilityUsed || ((selectedChar.defId === 'beloBetty' || selectedChar.needsRest) && selectedChar.rested)}
+                  disabled={selectedChar.abilityLocked || selectedChar.abilityUsed || ((selectedChar.defId === 'beloBetty' || selectedChar.needsRest) && selectedChar.rested)}
                   onClick={() => emit('tcg:ability', { charId: selectedChar.id })}
                 >
-                  {selectedChar.abilityUsed
+                  {selectedChar.abilityLocked
+                    ? '起動効果使用不可'
+                    : selectedChar.abilityUsed
                     ? '効果使用済み'
                     : selectedChar.defId === 'beloBetty' && selectedChar.rested
                       ? 'ダウン中は使用不可'
@@ -1244,7 +1303,7 @@ export default function TcgPage() {
               return def ? (
                 <div className="discard-detail">
                   <b>{def.name}</b>（コスト{def.cost} / パワー{def.power}{def.blocker ? ' / ブロッカー' : ''}）
-                  <div>{def.text}</div>
+                  <div><CardText defId={sel.defId} text={def.text} /></div>
                   <div className="d-note">もう一度タップするとこのカードを指定します。</div>
                 </div>
               ) : (
@@ -1353,7 +1412,7 @@ export default function TcgPage() {
                 </button>
               ))}
             </div>
-            {detail && <div className="discard-detail"><b>{detail.name}</b>（コスト{detail.cost} / パワー{detail.power}）<div>{detail.text}</div></div>}
+            {detail && <div className="discard-detail"><b>{detail.name}</b>（コスト{detail.cost} / パワー{detail.power}）<div><CardText defId={detail.defId} text={detail.text} /></div></div>}
             <button className="btn" onClick={() => setSpectatorHand(null)}>閉じる</button>
           </div>
         </div>
@@ -1567,6 +1626,10 @@ body { margin: 0; background: #eaf3ff; }
 
 .panel { display: flex; flex-direction: column; gap: 8px; padding: 10px; border-left: 1px solid #b7cde6; background: rgba(255,255,255,0.75); min-height: 0; }
 .detail { padding: 10px; border: 1px solid #b7cde6; border-radius: 10px; background: #ffffff; min-height: 190px; }
+.card-reference { border: 0; padding: 0; background: none; color: #155eb0; text-decoration: underline; font: inherit; cursor: pointer; }
+.card-reference-overlay { position: fixed; inset: 0; z-index: 100; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,.55); }
+.card-reference-modal { width: min(360px, 90vw); max-height: 85vh; overflow: auto; padding: 18px; border-radius: 10px; background: white; color: #1d2b3f; text-align: center; }
+.card-reference-modal .c-art { width: 120px; height: 120px; display: block; margin: 0 auto 10px; object-fit: contain; }
 .d-name { font-size: 18px; font-weight: bold; }
 .d-stats { display: flex; gap: 10px; font-size: 12px; color: #a86b00; margin: 6px 0; flex-wrap: wrap; }
 .d-text { font-size: 12px; line-height: 1.6; color: #34475f; margin: 6px 0; }

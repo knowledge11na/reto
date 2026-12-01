@@ -20,6 +20,8 @@ import {
   KID_DECK,
   PRISONER_DECK,
   SHABONDY_DECK,
+  WALRUS_DECK,
+  SHANDIA_DECK,
   WORLD_CARD_POOL,
   normalizeDeck,
 } from './lib/tcgCards.js';
@@ -85,8 +87,8 @@ function resolveDiscard(game, pending, cardId) {
   clearTimeout(game.timer);
   game.pending = null;
   player.hand = player.hand.filter((c) => c.id !== cardId);
-  player.trash.push({ id: card.id, defId: card.defId });
-  addLog(game, `${game.seats[pending.owner].name} は ${CARD_DEFS[card.defId].name} を捨てた。`);
+  if (card.defId !== 'verse') player.trash.push({ id: card.id, defId: card.defId });
+  addLog(game, `${game.seats[pending.owner].name} は ${CARD_DEFS[card.defId].name} を${card.defId === 'verse' ? '除外した' : '捨てた'}。`);
   if (pending.drawAfter > 0) {
     const drawn = draw(game, pending.owner, pending.drawAfter);
     addLog(game, `${game.seats[pending.owner].name} はカードを${drawn}枚引いた。`);
@@ -117,6 +119,10 @@ function createGame(roomId, questionLoader = loadTagQuestion) {
 }
 
 function modifyTempPower(game, owner, c, amount) {
+  if (amount < 0 && game.players[owner].shMooseProtection) {
+    addLog(game, `${CARD_DEFS[c.defId].name} はパワーマイナス効果を受けない。`);
+    return;
+  }
   c.temp += amount;
   addLog(game, `${CARD_DEFS[c.defId].name} のパワーが${amount > 0 ? '+' : ''}${amount}（現在 ${currentPower(c)}）。`);
   if (currentPower(c) <= 0) destroy(game, owner, c);
@@ -225,6 +231,10 @@ const isBlocker = (c) => !!CARD_DEFS[c.defId].blocker || !!c.blockBuff;
 function applyPowerDebuff(game, sourceOwner, sourceId, targetId, amount, expires = null) {
   const found = findChar(game, targetId);
   if (!found) return;
+  if (game.players[found.pi].shMooseProtection) {
+    addLog(game, `${CARD_DEFS[found.c.defId].name} はパワーマイナス効果を受けない。`);
+    return;
+  }
   if (game.current === sourceOwner && found.pi !== sourceOwner) {
     amount += game.players[sourceOwner].debuffBoost || 0;
   }
@@ -327,6 +337,72 @@ function hasOnBoard(game, pi, ...defIds) {
   return game.players[pi].board.some((c) => defIds.includes(c.defId));
 }
 
+const verses = (game, pi) => game.players[pi].board.filter((c) => c.defId === 'verse');
+
+function addVersesToHand(game, pi, count) {
+  for (let i = 0; i < count; i++) game.players[pi].hand.push({ id: newId(game), defId: 'verse' });
+  addLog(game, `${game.seats[pi].name} はヴァース${count}枚を手札に加えた。`);
+}
+
+function placeVerse(game, pi) {
+  putOnBoard(game, pi, { id: newId(game), defId: 'verse' }, '効果', 'verse');
+}
+
+function offerVerse(game, pi, done = () => {}) {
+  askEffectChoice(game, pi, 'ヴァースを場に出しますか？', [
+    { id: 'summon', label: '場に出す' }, { id: 'skip', label: '出さない' },
+  ], (choice) => {
+    if (choice === 'summon') {
+      placeVerse(game, pi);
+      (game.afterQueue ||= []).push(done);
+    } else done();
+  });
+}
+
+function spendVerses(game, pi, count, done) {
+  const selected = [];
+  const choose = () => {
+    const turnNo = game.players[0].turns + game.players[1].turns;
+    const available = verses(game, pi).filter((c) => !selected.includes(c.id) && !(c.indestructibleThroughTurn >= turnNo));
+    askChoose(game, pi, `破壊するヴァースを選んでください（${selected.length + 1}/${count}）`, available.map((c) => c.id), (id) => {
+      if (!id) { done(false); return; }
+      selected.push(id);
+      if (selected.length < count) { choose(); return; }
+      for (const verseId of selected) destroy(game, pi, findChar(game, verseId).c);
+      done(true);
+    });
+  };
+  choose();
+}
+
+const boardCost = (game, pi) => game.players[pi].board.reduce((sum, c) => sum + CARD_DEFS[c.defId].cost, 0);
+
+function saulEffect(game, owner, card, cont) {
+  askSeq(game, owner, [['tag:エルバフ'], ['tag:エルバフ']], 'サウロ：正解1問につき相手のダウンしていないキャラのパワー-1', (results) => {
+    const amount = results.filter(Boolean).length;
+    if (amount) {
+      const expiry = { owner: game.current, turn: game.players[game.current].turns };
+      for (const target of [...game.players[1 - owner].board]) {
+        if (!target.rested) applyPowerDebuff(game, owner, card.id, target.id, amount, expiry);
+      }
+    }
+    cont();
+  });
+}
+
+function summonMma(game, pi, ids) {
+  if (!ids.length) return;
+  const [defId, ...rest] = ids;
+  askEffectChoice(game, pi, `${CARD_DEFS[defId].name}を場に出しますか？`, [
+    { id: 'summon', label: '場に出す' }, { id: 'skip', label: '出さない' },
+  ], (choice) => {
+    if (choice === 'summon') {
+      putOnBoard(game, pi, { id: newId(game), defId }, '効果', 'mma');
+      (game.afterQueue ||= []).push(() => summonMma(game, pi, rest));
+    } else summonMma(game, pi, rest);
+  });
+}
+
 function chooseOpp(game, owner, title, filter, cb) {
   const options = game.players[1 - owner].board.filter(filter).map((x) => x.id);
   askChoose(game, owner, title, options, (id) => cb(id ? findChar(game, id) : null));
@@ -341,6 +417,10 @@ function pickAlly(game, owner, title, filter, cb) {
 }
 
 function addTurnTemp(game, owner, c, amount) {
+  if (amount < 0 && game.players[owner].shMooseProtection) {
+    addLog(game, `${CARD_DEFS[c.defId].name} はパワーマイナス効果を受けない。`);
+    return;
+  }
   c.turnTemp += amount;
   addLog(game, `${CARD_DEFS[c.defId].name} のパワーがこのターン中${amount > 0 ? '+' : ''}${amount}（現在 ${currentPower(c)}）。`);
   if (currentPower(c) <= 0) destroy(game, owner, c);
@@ -412,9 +492,13 @@ function startTurn(game, pi) {
 const baseId = (defId) => CARD_DEFS[defId].revertTo || defId;
 
 // バトル・効果で破壊されたとき（破壊時効果）。場の押し出し交換は破壊ではない
-const ON_DESTROY = new Set(['pankuta', 'goen', 'anzen']);
+const ON_DESTROY = new Set(['pankuta', 'goen', 'anzen', 'shLaki', 'shChiya']);
 
-function destroy(game, pi, c) {
+function destroy(game, pi, c, sourceOwner = null) {
+  if (sourceOwner !== null && sourceOwner !== pi && game.players[pi].shMooseProtection) {
+    addLog(game, `${CARD_DEFS[c.defId].name} は相手キャラの効果では破壊されない。`);
+    return false;
+  }
   const turnNo = game.players[0].turns + game.players[1].turns;
   if (c.indestructibleThroughTurn >= turnNo) {
     addLog(game, `${CARD_DEFS[c.defId].name} はこのターン破壊されない。`);
@@ -422,8 +506,8 @@ function destroy(game, pi, c) {
   }
   const P = game.players[pi];
   P.board = P.board.filter((x) => x.id !== c.id);
-  P.trash.push({ id: c.id, defId: baseId(c.defId) });
-  addLog(game, `${CARD_DEFS[c.defId].name} が破壊された。`);
+  if (c.defId !== 'verse') P.trash.push({ id: c.id, defId: baseId(c.defId) });
+  addLog(game, `${CARD_DEFS[c.defId].name} が破壊された${c.defId === 'verse' ? '（ゲームから除外）' : ''}。`);
   if (ON_DESTROY.has(c.defId) || DESTROY_DRAW_CARDS.has(c.defId)) {
     (game.afterQueue ||= []).push(() => runDestroyTrigger(game, pi, c));
   }
@@ -575,6 +659,16 @@ function trashToHand(game, pi, card) {
 function runDestroyTrigger(game, pi, c) {
   const name = CARD_DEFS[c.defId].name;
   switch (c.defId) {
+    case 'shLaki':
+      ask(game, pi, ['tag'], `${name}：正解でヴァースを場に出せる`, (ok) => {
+        if (ok) offerVerse(game, pi);
+      });
+      return;
+    case 'shChiya':
+      ask(game, pi, ['tag'], `${name}：正解でヴァース2枚を手札に加える`, (ok) => {
+        if (ok) addVersesToHand(game, pi, 2);
+      });
+      return;
     case 'pankuta':
       ask(game, pi, ['image'], `${name}：破壊時、正解で相手のライフに2ダメージ`, (ok) => {
         if (ok) damageLife(game, 1 - pi, 2);
@@ -839,7 +933,7 @@ function diveTriggers(game, lost) {
   if (!next || game.phase !== 'playing') return;
   const rest = lost.filter((l) => l !== next);
   ask(game, next.owner, ['hint'], 'ダイブ：正解でバトルした相手キャラを破壊', (ok) => {
-    if (ok && findChar(game, next.other.id)) destroy(game, next.otherOwner, next.other);
+    if (ok && findChar(game, next.other.id)) destroy(game, next.otherOwner, next.other, next.owner);
     diveTriggers(game, rest);
   });
 }
@@ -904,7 +998,7 @@ function afterAttackTriggers(game) {
   const blockers = cb.unblockable
     ? []
     : game.players[defOwner].board.filter(
-        (c) => isBlocker(c) && !c.rested && c.id !== cb.target
+        (c) => isBlocker(c) && !c.rested && c.id !== cb.target && !att.untargetable
       );
   if (!blockers.length) {
     resolveUnblocked(game, att, attOwner);
@@ -928,6 +1022,24 @@ function afterAttackTriggers(game) {
 // 防御側（攻撃された／ブロックした）のカード効果
 function defendTrigger(game, owner, c, role, cont) {
   switch (c.defId) {
+    case 'shGenbo':
+      if (role !== 'block' || !verses(game, owner).length) break;
+      ask(game, owner, ['tag'], 'ゲンボウ：ヴァース1枚につきパワー+2', (ok) => {
+        if (ok) c.temp += 2 * verses(game, owner).length;
+        cont(false);
+      });
+      return;
+    case 'saul':
+      if (role !== 'block') break;
+      saulEffect(game, owner, c, () => cont(false));
+      return;
+    case 'mmaMother':
+      if (role !== 'block') break;
+      ask(game, owner, ['before'], 'かあちゃん：正解でパワー+2', (ok) => {
+        if (ok) c.temp += 2;
+        cont(false);
+      });
+      return;
     case 'vergo':
     case 'kuma':
     case 'namida': {
@@ -1101,7 +1213,7 @@ function defendTrigger(game, owner, c, role, cont) {
         const options = game.players[1 - owner].board.filter((x) => currentPower(x) <= 2).map((x) => x.id);
         askChoose(game, owner, '破壊する相手キャラ（パワー2以下）を選んでください', options, (id) => {
           const target = id && findChar(game, id);
-          if (target) destroy(game, target.pi, target.c);
+          if (target) destroy(game, target.pi, target.c, owner);
           cont(false);
         });
       });
@@ -1163,6 +1275,8 @@ function reillyBonus(game, pi, c) {
 }
 
 const ATTACK_EFFECT_CARDS = new Set([
+  'shKalgara', 'shSeto', 'shWyper', 'shLaki', 'shWarashi', 'shYotsubane', 'shMayushika',
+  'kiba', 'ripley', 'saul', 'colon', 'blade', 'mmaLoki', 'mmaJormungandr',
   'hyogoro2', 'sbJudy', 'sbMinoruba', 'sbKairiken', 'sbMarine', 'sbReilly', 'sbShakuyaku2',
   'dobby', 'francois', 'shiki', 'kid', 'killer', 'heat', 'wire', 'emma', 'bubblegum',
   'uk', 'compo', 'mosh', 'gig', 'elizabello', 'sabo', 'hack', 'lindbergh', 'karasu',
@@ -1176,6 +1290,102 @@ const canCopyOncePerTurn = (defId) =>
 function attackTriggers(game, attOwner, att, cont, effectId = att.defId) {
   const cb = game.combat;
   switch (effectId) {
+    case 'shKalgara':
+    case 'shWyper':
+      if (verses(game, attOwner).length < 2) { cont(); return; }
+      askSeq(game, attOwner, [['tag'], ['tag']], `${CARD_DEFS[effectId].name}：両方正解でヴァース2枚を破壊`, (results) => {
+        if (!results.every(Boolean)) { cont(); return; }
+        spendVerses(game, attOwner, 2, (paid) => {
+          if (!paid) { cont(); return; }
+          if (effectId === 'shKalgara') {
+            chooseOpp(game, attOwner, '破壊する相手キャラを選んでください', () => true, (target) => {
+              if (target) destroy(game, target.pi, target.c, attOwner);
+              att.rested = false;
+              addLog(game, `${CARD_DEFS[att.defId].name} が回復した。`);
+              cont();
+            });
+          } else {
+            loseLife(game, 1 - attOwner, 1, () => {
+              if (game.phase !== 'playing') return;
+              damageLife(game, attOwner, 5, () => {
+                if (game.phase === 'playing') cont();
+              });
+            });
+          }
+        });
+      });
+      return;
+    case 'shSeto':
+    case 'shLaki':
+    case 'shWarashi':
+    case 'shYotsubane':
+    case 'shMayushika':
+      ask(game, attOwner, ['tag'], `${CARD_DEFS[effectId].name}：攻撃時効果`, (ok) => {
+        if (!ok) { cont(); return; }
+        if (effectId === 'shSeto') {
+          addVersesToHand(game, attOwner, 1);
+          searchDeck(game, attOwner, 'shMoose');
+          cont();
+        } else if (effectId === 'shLaki') {
+          offerVerse(game, attOwner, cont);
+        } else if (effectId === 'shWarashi') {
+          const expiry = { owner: game.current, turn: game.players[game.current].turns };
+          const apply = (remaining) => {
+            if (!remaining) { cont(); return; }
+            chooseOpp(game, attOwner, 'パワー-1にする相手キャラを選んでください', () => true, (target) => {
+              if (!target) { cont(); return; }
+              applyPowerDebuff(game, attOwner, att.id, target.c.id, 1, expiry);
+              apply(remaining - 1);
+            });
+          };
+          apply(verses(game, attOwner).length);
+        } else {
+          spendVerses(game, attOwner, 1, (paid) => {
+            if (!paid) { cont(); return; }
+            chooseOpp(game, attOwner, '対象の相手キャラを選んでください', () => true, (target) => {
+              if (target) {
+                if (effectId === 'shYotsubane') applyPowerDebuff(game, attOwner, att.id, target.c.id, 3, { owner: game.current, turn: game.players[game.current].turns });
+                else target.c.rested = true;
+              }
+              cont();
+            });
+          });
+        }
+      });
+      return;
+    case 'saul':
+      saulEffect(game, attOwner, att, cont);
+      return;
+    case 'ripley':
+      if (boardCost(game, attOwner) < 12) { cont(); return; }
+    // Both effects target opposing blockers.
+    case 'kiba':
+    case 'blade':
+    case 'mmaJormungandr':
+    case 'mmaLoki': {
+      const genre = effectId === 'mmaLoki' ? 'food' : effectId === 'mmaJormungandr' ? 'bounty' : 'tag:エルバフ';
+      ask(game, attOwner, [genre], `${CARD_DEFS[effectId].name}：攻撃時効果`, (ok) => {
+        if (!ok) { cont(); return; }
+        chooseOpp(game, attOwner, '対象の相手キャラを選んでください',
+          (target) => effectId === 'kiba' ? power(target) <= 4 || isBlocker(target)
+            : effectId === 'ripley' || effectId === 'blade' ? isBlocker(target) : true,
+          (target) => {
+            if (target) {
+              if (effectId === 'kiba' || effectId === 'ripley') destroy(game, target.pi, target.c, attOwner);
+              else if (effectId === 'mmaLoki') target.c.abilityLocked = { owner: target.pi, turn: game.players[target.pi].turns + 1 };
+              else target.c.rested = true;
+            }
+            cont();
+          });
+      });
+      return;
+    }
+    case 'colon':
+      ask(game, attOwner, ['tag:エルバフ'], 'コロン：正解でブロックされない', (ok) => {
+        if (ok && game.combat) game.combat.unblockable = true;
+        cont();
+      });
+      return;
     case 'bentham':
       if (att.benthamAttackUsed) {
         addLog(game, 'ベンサムの攻撃時効果はこのターンすでに使用済み。');
@@ -1310,7 +1520,7 @@ function attackTriggers(game, attOwner, att, cont, effectId = att.defId) {
           return;
         }
         chooseOpp(game, attOwner, '破壊する相手キャラ（パワー5以下）を選んでください', (x) => currentPower(x) <= 5, (t) => {
-          if (t) destroy(game, t.pi, t.c);
+          if (t) destroy(game, t.pi, t.c, attOwner);
           cont();
         });
       });
@@ -1322,7 +1532,7 @@ function attackTriggers(game, attOwner, att, cont, effectId = att.defId) {
           return;
         }
         chooseOpp(game, attOwner, '破壊する相手キャラを選んでください', () => true, (t) => {
-          if (t) destroy(game, t.pi, t.c);
+          if (t) destroy(game, t.pi, t.c, attOwner);
           cont();
         });
       });
@@ -1340,7 +1550,7 @@ function attackTriggers(game, attOwner, att, cont, effectId = att.defId) {
           return;
         }
         chooseOpp(game, attOwner, '破壊する相手キャラ（パワー3以下）を選んでください', (x) => currentPower(x) <= 3, (t) => {
-          if (t) destroy(game, t.pi, t.c);
+          if (t) destroy(game, t.pi, t.c, attOwner);
           cont();
         });
       });
@@ -1426,7 +1636,7 @@ function attackTriggers(game, attOwner, att, cont, effectId = att.defId) {
           return;
         }
         chooseOpp(game, attOwner, '破壊する相手キャラを選んでください', () => true, (t) => {
-          if (t) destroy(game, t.pi, t.c);
+          if (t) destroy(game, t.pi, t.c, attOwner);
           cont();
         });
       });
@@ -1461,7 +1671,7 @@ function attackTriggers(game, attOwner, att, cont, effectId = att.defId) {
           .map((target) => target.id);
         askChoose(game, attOwner, `破壊する相手キャラ（コスト${maxCost}以下）を選んでください`, options, (id) => {
           const target = id && findChar(game, id);
-          if (target) destroy(game, target.pi, target.c);
+          if (target) destroy(game, target.pi, target.c, attOwner);
           cont();
         });
       });
@@ -1477,7 +1687,7 @@ function attackTriggers(game, attOwner, att, cont, effectId = att.defId) {
           .map((target) => target.id);
         askChoose(game, attOwner, '破壊する相手キャラを選んでください', options, (id) => {
           const target = id && findChar(game, id);
-          if (target) destroy(game, target.pi, target.c);
+          if (target) destroy(game, target.pi, target.c, attOwner);
           cont();
         });
       });
@@ -1543,7 +1753,7 @@ function attackTriggers(game, attOwner, att, cont, effectId = att.defId) {
         const options = game.players[1 - attOwner].board.filter((x) => power(x) <= 3).map((x) => x.id);
         askChoose(game, attOwner, '破壊する相手キャラ（パワー3以下）を選んでください', options, (id) => {
           const t = id && findChar(game, id);
-          if (t) destroy(game, t.pi, t.c);
+          if (t) destroy(game, t.pi, t.c, attOwner);
           cont();
         });
       });
@@ -1570,7 +1780,7 @@ function attackTriggers(game, attOwner, att, cont, effectId = att.defId) {
         const options = game.players[1 - attOwner].board.filter((x) => currentPower(x) <= 1).map((x) => x.id);
         askChoose(game, attOwner, '破壊する相手キャラ（パワー1以下）を選んでください', options, (id) => {
           const target = id && findChar(game, id);
-          if (target) destroy(game, target.pi, target.c);
+          if (target) destroy(game, target.pi, target.c, attOwner);
           cont();
         });
       });
@@ -1671,7 +1881,9 @@ function activateAbility(game, pi, charId, genre) {
   const P = game.players[pi];
   const c = P.board.find((x) => x.id === charId);
   if (!c) fail('そのキャラクターは場にいません。');
+  if (c.abilityLocked) fail('このキャラクターは起動効果を使えません。');
   if (!ACTIVE_CARDS.has(c.defId)) fail('このカードに起動効果はありません。');
+  if (c.defId === 'shBraham' && !verses(game, pi).length) fail('自分の場にヴァースが必要です。');
   if (c.defId !== 'beloBetty' && c.abilityUsed) fail('この効果はこのターンすでに使用しました。');
   if (CARD_DEFS[c.defId].restCost) {
     if (c.rested) fail('ダウン中のため使用できません。');
@@ -1754,6 +1966,73 @@ function runAbility(game, pi, c, genre, effectId = c.defId, ignoreRestCost = fal
   const nextOppExpiry = () => ({ owner: opp, turn: game.players[opp].turns + 1 });
 
   switch (effectId) {
+    case 'shCoburn':
+    case 'shBraham':
+    case 'shAisa':
+    case 'shChief':
+    case 'shMoose':
+    case 'shHerb':
+      if (effectId === 'shBraham' && !verses(game, pi).length) {
+        addLog(game, `${name}：自分の場にヴァースがないため発動できない。`);
+        return;
+      }
+      c.abilityUsed = true;
+      ask(game, pi, ['tag'], `${name}：起動効果`, (ok) => {
+        if (!ok) return;
+        if (effectId === 'shCoburn') addVersesToHand(game, pi, verses(game, pi).length);
+        else if (effectId === 'shAisa') addVersesToHand(game, pi, 1);
+        else if (effectId === 'shChief') placeVerse(game, pi);
+        else if (effectId === 'shHerb') {
+          addVersesToHand(game, pi, 1);
+          searchDeck(game, pi, 'shKalgara');
+        } else if (effectId === 'shMoose') P.shMooseProtection = nextOppExpiry();
+        else damageLife(game, opp, 2 * verses(game, pi).length);
+      });
+      return;
+    case 'biblo':
+    case 'ange':
+    case 'ilva':
+    case 'scald':
+    case 'orab':
+    case 'karin':
+    case 'mag':
+    case 'ronya':
+    case 'bent':
+    case 'johanna':
+    case 'bjorn':
+    case 'aegir': {
+      c.abilityUsed = true;
+      const summon = { scald: 'mmaNika', orab: 'mmaDraugr', karin: 'mmaThunder', mag: 'mmaLoki', bent: 'mmaMother', aegir: 'mmaJormungandr' };
+      const count = ['ronya', 'johanna', 'bjorn'].includes(effectId) ? 2 : 1;
+      askSeq(game, pi, Array.from({ length: count }, () => ['tag:エルバフ']), `${name}：起動効果`, (results) => {
+        const correct = results.filter(Boolean).length;
+        if (!correct) return;
+        if (summon[effectId]) summonMma(game, pi, [summon[effectId]]);
+        else if (effectId === 'johanna') summonMma(game, pi, correct === 2 ? ['mmaGhost', 'mmaThunder'] : ['mmaGhost']);
+        else if (effectId === 'bjorn') summonMma(game, pi, correct === 2 ? ['mmaFenrir', 'mmaNidhogg'] : ['mmaFenrir']);
+        else if (effectId === 'ronya' && correct === 2) {
+          for (const target of game.players[opp].board) target.rested = true;
+        } else if (effectId === 'biblo') {
+          game.players[opp].quizGate = { owner: opp, turn: game.players[opp].turns + 1 };
+        } else if (effectId === 'ange' || effectId === 'ilva') {
+          chooseOpp(game, pi, '対象の相手キャラを選んでください', (target) => effectId === 'ilva' || isBlocker(target), (target) => {
+            if (!target) return;
+            if (effectId === 'ange') applyPowerDebuff(game, pi, c.id, target.c.id, 3, turnExpiry);
+            else if (!target.c.blockBuff) target.c.blockBuff = turnExpiry;
+          });
+        }
+      });
+      return;
+    }
+    case 'mmaGhost':
+    case 'mmaNidhogg':
+      c.abilityUsed = true;
+      ask(game, pi, [effectId === 'mmaGhost' ? 'bounty' : 'before'], `${name}：起動効果`, (ok) => {
+        if (!ok) return;
+        if (effectId === 'mmaGhost') c.untargetable = nextOppExpiry();
+        else damageLife(game, opp, 3);
+      });
+      return;
     case 'frankyGeneral':
     case 'klabautermann':
     case 'orochi':
@@ -1775,7 +2054,7 @@ function runAbility(game, pi, c, genre, effectId = c.defId, ignoreRestCost = fal
             askChoose(game, pi, '破壊するキャラを選んでください',
               game.players.flatMap((player) => player.board.filter((target) => power(target) <= power(c)).map((target) => target.id)), (id) => {
               const target = id && findChar(game, id);
-              if (target) destroy(game, target.pi, target.c);
+              if (target) destroy(game, target.pi, target.c, pi);
             });
             break;
           case 'klabautermann':
@@ -2370,7 +2649,7 @@ function runAbility(game, pi, c, genre, effectId = c.defId, ignoreRestCost = fal
     case 'rec': {
       c.abilityUsed = true;
       const discarded = P.hand.length;
-      for (const h of P.hand) P.trash.push({ id: h.id, defId: h.defId });
+      for (const h of P.hand) if (h.defId !== 'verse') P.trash.push({ id: h.id, defId: h.defId });
       P.hand = [];
       addLog(game, `${game.seats[pi].name} は手札${discarded}枚を全て捨てた。`);
       ask(game, pi, ['subBetween'], `${name}：正解でカードを3枚引く`, (ok) => {
@@ -2455,6 +2734,10 @@ function actCommon(game, pi, cost) {
       case 8:
         chooseOpp(game, pi, 'パワーを-2する相手キャラを選んでください', () => true, (t) => {
           if (!t) return;
+          if (game.players[t.pi].shMooseProtection) {
+            addLog(game, `${CARD_DEFS[t.c.defId].name} はパワーマイナス効果を受けない。`);
+            return;
+          }
           const amount = 2 + (P.debuffBoost || 0);
           t.c.bonus -= amount;
           addLog(game, `${CARD_DEFS[t.c.defId].name} のパワーが永続的に-${amount}された（現在 ${currentPower(t.c)}）。`);
@@ -2478,6 +2761,7 @@ function actPlay(game, pi, cardId, slot) {
   const card = P.hand.find((c) => c.id === cardId);
   if (!card) fail('そのカードは手札にありません。');
   const def = CARD_DEFS[card.defId];
+  if (def.hidden && card.defId !== 'verse') fail('このカードは手札から出せません。');
   if (!Number.isInteger(slot) || slot < 0 || slot >= BOARD_SIZE) fail('枠が正しくありません。');
   const occupant = P.board.find((c) => c.slot === slot);
   if (occupant && P.board.length < BOARD_SIZE) fail('空いている枠があるときは交換できません。');
@@ -2485,8 +2769,8 @@ function actPlay(game, pi, cardId, slot) {
 
   if (occupant) {
     P.board = P.board.filter((x) => x.id !== occupant.id);
-    P.trash.push({ id: occupant.id, defId: baseId(occupant.defId) });
-    addLog(game, `${game.seats[pi].name} は ${CARD_DEFS[occupant.defId].name} をトラッシュへ送った。`);
+    if (occupant.defId !== 'verse') P.trash.push({ id: occupant.id, defId: baseId(occupant.defId) });
+    addLog(game, `${game.seats[pi].name} は ${CARD_DEFS[occupant.defId].name} を${occupant.defId === 'verse' ? '除外した' : 'トラッシュへ送った'}。`);
   }
   P.cost -= effCost(card);
   P.hand = P.hand.filter((c) => c.id !== cardId);
@@ -2504,6 +2788,11 @@ function putOnBoard(game, pi, card, from, zone = 'trash') {
     const c = newChar(card, slot, P);
     P.board.push(c);
     addLog(game, `${game.seats[pi].name} は${from}の ${name} を場に出した。`);
+    if (['mmaDraugr', 'mmaThunder', 'mmaLoki', 'mmaJormungandr'].includes(c.defId)) {
+      for (const previous of [...P.board]) {
+        if (previous.id !== c.id && previous.defId === c.defId) destroy(game, pi, previous);
+      }
+    }
     runEntry(game, pi, c);
   };
   const free = [0, 1, 2, 3, 4].find((s) => !P.board.some((x) => x.slot === s));
@@ -2516,14 +2805,21 @@ function putOnBoard(game, pi, card, from, zone = 'trash') {
     if (!out) {
       // 押し出さない場合は出さずに元の場所へ戻す
       if (zone === 'hand') P.hand.push({ id: card.id, defId: card.defId });
-      else P.trash.push({ id: card.id, defId: card.defId });
+      else if (zone !== 'mma' && zone !== 'verse') P.trash.push({ id: card.id, defId: card.defId });
       addLog(game, `${name} は場に出さなかった。`);
       return;
     }
     const slot = out.slot;
-    P.board = P.board.filter((x) => x.id !== out.id);
-    P.trash.push({ id: out.id, defId: baseId(out.defId) });
-    addLog(game, `${CARD_DEFS[out.defId].name} が押し出されてトラッシュへ送られた。`);
+    if (out.defId === card.defId && ['mmaDraugr', 'mmaThunder', 'mmaLoki', 'mmaJormungandr'].includes(card.defId)) {
+      if (!destroy(game, pi, out)) {
+        addLog(game, `${name} を場に出せなかった。`);
+        return;
+      }
+    } else {
+      P.board = P.board.filter((x) => x.id !== out.id);
+      if (out.defId !== 'verse') P.trash.push({ id: out.id, defId: baseId(out.defId) });
+      addLog(game, `${CARD_DEFS[out.defId].name} が押し出されて${out.defId === 'verse' ? '除外された' : 'トラッシュへ送られた'}。`);
+    }
     place(slot);
   });
 }
@@ -2532,6 +2828,42 @@ function runEntry(game, pi, c) {
   const P = game.players[pi];
   const card = { defId: c.defId };
 
+  if (card.defId === 'shKamakiri') {
+    ask(game, pi, ['tag'], 'カマキリ：正解でヴァースの数だけパワー+1、出たターンに攻撃可能', (ok) => {
+      if (!ok) return;
+      c.bonus += verses(game, pi).length;
+      c.haste = true;
+    });
+    return;
+  }
+  if (['wolf', 'ripley', 'blade', 'mmaNika', 'mmaFenrir', 'mmaDraugr', 'mmaThunder'].includes(card.defId)) {
+    if (card.defId === 'ripley' && boardCost(game, pi) < 12) return;
+    const genres = card.defId === 'mmaNika' ? ['wazaKanji']
+      : card.defId === 'mmaFenrir' ? ['before']
+        : card.defId === 'mmaDraugr' ? ['subKanji']
+          : card.defId === 'mmaThunder' ? ['hobby', 'hate', 'season'] : ['tag:エルバフ'];
+    ask(game, pi, genres, `${CARD_DEFS[card.defId].name}：登場時効果`, (ok) => {
+      if (!ok) return;
+      if (card.defId === 'mmaDraugr') {
+        chooseOpp(game, pi, 'パワーを下げる相手キャラを選んでください', () => true, (target) => {
+          if (target) applyPowerDebuff(game, pi, c.id, target.c.id, 1);
+        });
+      } else if (card.defId === 'mmaThunder') {
+        for (let i = 0; i < 3; i++) {
+          const targets = game.players[1 - pi].board;
+          if (!targets.length) break;
+          applyPowerDebuff(game, pi, c.id, targets[rnd(targets.length)].id, 1);
+        }
+      } else {
+        c.haste = true;
+        if (card.defId === 'wolf') {
+          const n = draw(game, pi, 1);
+          addLog(game, `${game.seats[pi].name} はカードを${n}枚引いた。`);
+        }
+      }
+    });
+    return;
+  }
   if (card.defId === 'prince') {
     ask(game, pi, ['subKanji'], 'サンジ：正解でこのターン攻撃でき、パワー+2', (ok) => {
       if (ok) {
@@ -2642,14 +2974,14 @@ function runEntry(game, pi, c) {
         return;
       }
       for (const target of [...game.players[1 - pi].board]) {
-        if (currentPower(target) <= 3) destroy(game, 1 - pi, target);
+        if (currentPower(target) <= 3) destroy(game, 1 - pi, target, pi);
       }
     });
   }
 }
 
 function canAttackNow(P, c) {
-  return c.haste || P.turns - c.summonedOn >= (CARD_DEFS[c.defId].attackDelay || 1);
+  return c.defId !== 'verse' && (c.haste || P.turns - c.summonedOn >= (CARD_DEFS[c.defId].attackDelay || 1));
 }
 
 function actAttack(game, pi, attackerId, target) {
@@ -2665,18 +2997,24 @@ function actAttack(game, pi, attackerId, target) {
   } else {
     const t = game.players[1 - pi].board.find((c) => c.id === target);
     if (!t) fail('攻撃対象が場にいません。');
+    if (t.untargetable) fail('そのキャラクターは攻撃されません。');
     if (!t.rested && !att.hitActive) fail('ダウンしている相手キャラにしか攻撃できません。');
   }
 
-  att.rested = true;
-  game.combat = { attId: att.id, target, unblockable: false };
-  game.attackSeq = (game.attackSeq || 0) + 1;
-  game.lastAttack = { seq: game.attackSeq, attackerId: att.id, attackerOwner: pi, target };
-  addLog(
-    game,
-    `${CARD_DEFS[att.defId].name} が${target === 'player' ? 'プレイヤー' : CARD_DEFS[findChar(game, target).c.defId].name}に攻撃！`
-  );
-  attackTriggers(game, pi, att, () => afterAttackTriggers(game));
+  const attack = () => {
+    att.rested = true;
+    game.combat = { attId: att.id, target, unblockable: false };
+    game.attackSeq = (game.attackSeq || 0) + 1;
+    game.lastAttack = { seq: game.attackSeq, attackerId: att.id, attackerOwner: pi, target };
+    addLog(game, `${CARD_DEFS[att.defId].name} が${target === 'player' ? 'プレイヤー' : CARD_DEFS[findChar(game, target).c.defId].name}に攻撃！`);
+    attackTriggers(game, pi, att, () => afterAttackTriggers(game));
+  };
+  if (P.quizGate) {
+    ask(game, pi, ALL_GENRES, 'ビブロ：正解しないと攻撃できない', (ok) => {
+      if (ok) attack();
+      else addLog(game, 'クイズ不正解のため攻撃は成立しなかった。');
+    });
+  } else attack();
 }
 
 function actBlock(game, pi, blockerId) {
@@ -2702,15 +3040,30 @@ function actBlock(game, pi, blockerId) {
   }
   if (!p.options.includes(blockerId)) fail('そのキャラクターではブロックできません。');
   const blocker = game.players[pi].board.find((c) => c.id === blockerId);
-  blocker.rested = true;
-  addLog(game, `${CARD_DEFS[blocker.defId].name} がブロック！`);
-  defendTrigger(game, pi, blocker, 'block', (noKill) => {
-    resolveBattle(game, att, attOwner, blocker, pi, noKill);
-  });
+  const block = () => {
+    blocker.rested = true;
+    addLog(game, `${CARD_DEFS[blocker.defId].name} がブロック！`);
+    defendTrigger(game, pi, blocker, 'block', (noKill) => {
+      resolveBattle(game, att, attOwner, blocker, pi, noKill);
+    });
+  };
+  if (game.players[pi].quizGate) {
+    ask(game, pi, ALL_GENRES, 'ビブロ：正解しないとブロックできない', (ok) => {
+      if (ok) block();
+      else {
+        addLog(game, 'クイズ不正解のためブロックは成立しなかった。');
+        resolveUnblocked(game, att, attOwner);
+      }
+    });
+  } else block();
 }
 
 function actEnd(game, pi) {
   const endingPlayer = game.players[pi];
+  for (const c of [...endingPlayer.board]) {
+    if (c.defId === 'mmaNika') destroy(game, pi, c);
+  }
+  if (endingPlayer.quizGate && endingPlayer.quizGate.turn <= endingPlayer.turns) endingPlayer.quizGate = null;
   if (endingPlayer.shortUntil && endingPlayer.turns >= endingPlayer.shortUntil) endingPlayer.shortUntil = 0;
   for (const c of endingPlayer.board) c.noAttack = false;
   for (const c of game.players[pi].board) {
@@ -2720,7 +3073,10 @@ function actEnd(game, pi) {
     c.hitActive = false;
   }
   for (const player of game.players) {
+    if (player.shMooseProtection && player.shMooseProtection.owner === pi && player.shMooseProtection.turn <= endingPlayer.turns) player.shMooseProtection = null;
     for (const c of player.board) {
+      if (c.abilityLocked && c.abilityLocked.owner === pi && c.abilityLocked.turn <= endingPlayer.turns) c.abilityLocked = null;
+      if (c.untargetable && c.untargetable.owner === pi && c.untargetable.turn <= endingPlayer.turns) c.untargetable = null;
       if (c.blockBuff && c.blockBuff.owner === pi && c.blockBuff.turn <= game.players[pi].turns) c.blockBuff = null;
       c.powerMods = (c.powerMods || []).filter(
         (mod) => mod.expiresOwner !== pi || mod.expiresTurn > game.players[pi].turns
@@ -2761,6 +3117,8 @@ function charView(game, pi, c) {
     attackDelay: def.attackDelay || 1,
     turnsOnBoard: P.turns - c.summonedOn,
     hasAbility: ACTIVE_CARDS.has(c.defId),
+    abilityLocked: !!c.abilityLocked,
+    effectProtection: !!P.shMooseProtection,
     abilityUsed: c.abilityUsed,
     genresUsed: c.genresUsed,
   };
@@ -3000,7 +3358,7 @@ function cpuStep(game, cpu) {
     const key = `a${c.id}`;
     if (game.cpuTried.has(key) || !ACTIVE_CARDS.has(c.defId) || CPU_AVOID_ABILITY.has(c.defId) || CPU_RECOVER[c.defId] || c.defId === 'coffeeMonkeys') continue;
     const def = CARD_DEFS[c.defId];
-    if (c.defId !== 'beloBetty' && c.abilityUsed) continue;
+    if (c.abilityLocked || (c.defId !== 'beloBetty' && c.abilityUsed) || (c.defId === 'shBraham' && !verses(game, cpu).length)) continue;
     if (def.restCost && c.rested) continue;
     if (c.defId === 'beloBetty' && c.rested) continue;
     let genre = '';
@@ -3057,7 +3415,7 @@ function cpuStep(game, cpu) {
     // ブロッカーは、相手の盤面に自分より強いキャラがいるなら攻撃せず防御に回す
     if (CARD_DEFS[att.defId].blocker && enemyMax >= ap && !(lastLife && !blockers.length)) continue;
     const targets = O.board
-      .filter((t) => (t.rested || att.hitActive) && (ap > power(t) || (ap === power(t) && CARD_DEFS[t.defId].cost > CARD_DEFS[att.defId].cost)))
+      .filter((t) => !t.untargetable && (t.rested || att.hitActive) && (ap > power(t) || (ap === power(t) && CARD_DEFS[t.defId].cost > CARD_DEFS[att.defId].cost)))
       .sort((a, b) => cpuVal(b) - cpuVal(a));
     const lifeOpen = !blockers.length || ap > maxBlock;
     let target = null;
@@ -3307,6 +3665,8 @@ export function setupTcgMode(io, { questionLoader = loadTagQuestion } = {}) {
             ['kid', 'キッド海賊団', KID_DECK],
             ['prisoner', '囚人', PRISONER_DECK],
             ['shabondy', 'シャボン舞う諸島', SHABONDY_DECK],
+            ['walrus', 'セイウチの学校', WALRUS_DECK],
+            ['shandia', 'シャンディア', SHANDIA_DECK],
           ].filter(([, , d]) => normalizeDeck(d));
           const wanted = presets.find(([k]) => k === payload.cpuDeck);
           const mineDeck = normalizeDeck(payload.cpuCards);
