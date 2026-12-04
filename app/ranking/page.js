@@ -94,17 +94,39 @@ const homeButtonStyle = {
 
 export default function RankingPage() {
   const [data, setData] = useState(null);
+  const [monthlyData, setMonthlyData] = useState(null);
+  const [monthlyError, setMonthlyError] = useState('');
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState('rate');
 
   useEffect(() => {
+    // URLパラメータから初期タブを決定
+    const params = new URLSearchParams(typeof window !== 'undefined' ? window.location.search : '');
+    const tabParam = params.get('tab');
+    if (tabParam && ['rate', 'challenge', 'monthly'].includes(tabParam)) {
+      setActiveTab(tabParam);
+    }
+
     async function load() {
       try {
         const res = await fetch('/api/ranking', { cache: 'no-store' });
         const json = await res.json();
         setData(json);
+
+        // Load monthly challenge ranking
+        const monthlyRes = await fetch(
+          '/api/monthly-challenge/ranking',
+          { cache: 'no-store' }
+        );
+        const monthlyJson = await monthlyRes.json();
+        if (!monthlyRes.ok) {
+          setMonthlyError(monthlyJson.error || 'マンスリーランキングを取得できませんでした。');
+          return;
+        }
+        setMonthlyData(monthlyJson);
       } catch (e) {
         console.error('ranking fetch error', e);
+        setMonthlyError('マンスリーランキングを取得できませんでした。');
       } finally {
         setLoading(false);
       }
@@ -135,6 +157,7 @@ export default function RankingPage() {
 
   const rateRanking = data.rateRanking ?? [];
   const challengeRanking = data.challengeRanking ?? [];
+  const monthlyRanking = monthlyData?.ranking ?? [];
 
   return (
     <div style={pageStyle}>
@@ -144,7 +167,7 @@ export default function RankingPage() {
         </h1>
 
         <p style={{ fontSize: '12px', color: '#6b7280' }}>
-          現在のシーズン: {data.seasonLabel}
+          現在のシーズン: {activeTab === 'monthly' ? monthlyData?.season_label ?? '取得できませんでした' : data.seasonLabel}
         </p>
 
         <div style={tabContainerStyle}>
@@ -162,6 +185,14 @@ export default function RankingPage() {
             onClick={() => setActiveTab('challenge')}
           >
             チャレンジモード
+          </button>
+
+          <button
+            type="button"
+            style={activeTab === 'monthly' ? activeTabStyle : tabStyle}
+            onClick={() => setActiveTab('monthly')}
+          >
+            マンスリー
           </button>
         </div>
 
@@ -272,8 +303,83 @@ export default function RankingPage() {
           </div>
         )}
 
+        {/* ▼ マンスリーチャレンジ */}
+        {activeTab === 'monthly' && (
+          <div>
+            <h2
+              style={{
+                fontSize: '16px',
+                fontWeight: 600,
+                marginBottom: '4px',
+              }}
+            >
+              マンスリーチャレンジ TOP10
+            </h2>
+
+            {monthlyData?.season_label && (
+              <p style={{ fontSize: '12px', color: '#6b7280', marginBottom: '12px' }}>
+                シーズン: {monthlyData.season_label}
+              </p>
+            )}
+
+            <table style={tableStyle}>
+              <thead>
+                <tr>
+                  <th style={thStyle}>順位</th>
+                  <th style={thStyle}>名前</th>
+                  <th style={{ ...thStyle, textAlign: 'right' }}>正解数</th>
+                </tr>
+              </thead>
+
+              <tbody>
+                {monthlyError && (
+                  <tr><td style={tdStyle} colSpan={3}>{monthlyError}</td></tr>
+                )}
+                {!monthlyError && monthlyRanking.length === 0 && (
+                  <tr>
+                    <td style={tdStyle} colSpan={3}>
+                      このシーズンの挑戦者がまだいません
+                    </td>
+                  </tr>
+                )}
+
+                {monthlyRanking.map((u) => {
+                  const name =
+                    (u.display_name && u.display_name.trim().length > 0
+                      ? u.display_name
+                      : u.username) || '名無し';
+                  return (
+                    <tr key={u.user_id}>
+                      <td style={tdStyle}>{u.rank}</td>
+                      <td style={tdStyle}>{name}</td>
+                      <td style={tdRight}>{u.best_correct} / 100</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+
+            {/* Link to view past seasons */}
+            <Link
+              href="/ranking/history"
+              style={{
+                display: 'inline-block',
+                marginTop: '12px',
+                padding: '8px 16px',
+                borderRadius: '9999px',
+                backgroundColor: '#a855f7',
+                color: '#ffffff',
+                fontSize: '14px',
+                textDecoration: 'none',
+              }}
+            >
+              過去シーズンを見る
+            </Link>
+          </div>
+        )}
+
         {/* 過去シーズンボタン */}
-        <Link
+        {activeTab !== 'monthly' && <Link
           href="/ranking/history"
           style={{
             display: 'inline-block',
@@ -287,7 +393,7 @@ export default function RankingPage() {
           }}
         >
           過去シーズンを見る
-        </Link>
+        </Link>}
 
         <br />
 

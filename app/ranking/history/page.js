@@ -51,6 +51,7 @@ const homeButtonStyle = {
 export default function RankingHistoryListPage() {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [monthlyError, setMonthlyError] = useState('');
 
   useEffect(() => {
     async function load() {
@@ -61,6 +62,28 @@ export default function RankingHistoryListPage() {
       } catch (e) {
         console.error('ranking history list error', e);
         setData(null);
+      }
+      try {
+        const res = await fetch('/api/monthly-challenge/questions', { cache: 'no-store' });
+        const json = await res.json();
+        if (!res.ok) throw new Error(json.error || 'マンスリーの履歴を取得できませんでした。');
+        setData((existing) => {
+          if (!existing || !Array.isArray(existing.seasons)) return existing;
+          const known = new Set(existing.seasons.map((item) => Number(item.seasonCode)));
+          const monthlyOnly = json.seasons
+            .filter((item) => !known.has(Number(item.seed)))
+            .map((item) => ({
+              seasonCode: item.seed,
+              seasonLabel: `マンスリー ${item.label}`,
+            }));
+          return {
+            ...existing,
+            seasons: [...existing.seasons, ...monthlyOnly].sort((a, b) => b.seasonCode - a.seasonCode),
+          };
+        });
+      } catch (e) {
+        console.error('monthly history list error', e);
+        setMonthlyError('マンスリーチャレンジのシーズン一覧を取得できませんでした。');
       } finally {
         setLoading(false);
       }
@@ -105,14 +128,13 @@ export default function RankingHistoryListPage() {
         </h1>
 
         <p style={{ fontSize: '12px', color: '#6b7280', marginBottom: '12px' }}>
-          見たいシーズンを選ぶと、そのシーズンの
-          <span style={{ fontWeight: 600 }}>チャレンジモード</span>
-          ランキングが見られます。
-          <br />
-          （レート戦の過去シーズンランキングは後日対応予定）
+          見たいシーズンを選ぶと、レート戦、チャレンジモード、
+          マンスリーチャレンジのランキングが見られます。
         </p>
 
-        {seasons.length === 0 && (
+        {monthlyError && <p role="alert" style={{ color: '#b91c1c', fontSize: '14px' }}>{monthlyError}</p>}
+
+        {seasons.length === 0 && !monthlyError && (
           <p style={{ fontSize: '14px' }}>まだ記録のあるシーズンがありません。</p>
         )}
 

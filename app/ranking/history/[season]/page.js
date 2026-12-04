@@ -4,6 +4,7 @@
 import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
+import { monthlySeasonLabel } from '@/lib/monthlyChallengeSeasons.js';
 
 const pageStyle = {
   minHeight: '100vh',
@@ -99,6 +100,7 @@ export default function RankingHistorySeasonPage() {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState('challenge');
+  const [monthly, setMonthly] = useState(null);
 
   useEffect(() => {
     if (!season) return;
@@ -121,6 +123,41 @@ export default function RankingHistorySeasonPage() {
 
     load();
   }, [season]);
+
+  useEffect(() => {
+    if (!season || activeTab !== 'monthly') return;
+    const controller = new AbortController();
+
+    async function loadMonthly() {
+      try {
+        const options = { cache: 'no-store', signal: controller.signal };
+        const listRes = await fetch('/api/monthly-challenge/questions', options);
+        const list = await listRes.json();
+        if (!listRes.ok) throw new Error(list.error || 'マンスリーの履歴を取得できませんでした。');
+        if (!list.seasons.some((item) => item.seed === Number(season))) {
+          setMonthly({ season, available: false });
+          return;
+        }
+
+        const [questionsRes, rankingRes] = await Promise.all([
+          fetch(`/api/monthly-challenge/questions?month_seed=${season}`, options),
+          fetch(`/api/monthly-challenge/ranking?month_seed=${season}`, options),
+        ]);
+        const [questions, ranking] = await Promise.all([questionsRes.json(), rankingRes.json()]);
+        if (!questionsRes.ok) throw new Error(questions.error || '問題を取得できませんでした。');
+        if (!rankingRes.ok) throw new Error(ranking.error || 'ランキングを取得できませんでした。');
+        setMonthly({ season, available: true, questions: questions.questions, ranking: ranking.ranking });
+      } catch (e) {
+        if (!controller.signal.aborted) {
+          console.error('monthly history season error', e);
+          setMonthly({ season, error: e.message });
+        }
+      }
+    }
+
+    loadMonthly();
+    return () => controller.abort();
+  }, [season, activeTab]);
 
   if (loading) {
     return (
@@ -150,7 +187,9 @@ export default function RankingHistorySeasonPage() {
     <div style={pageStyle}>
       <div style={cardStyle}>
         <h1 style={{ fontSize: '20px', fontWeight: 700, marginBottom: '4px' }}>
-          {data.seasonLabel} ランキング
+          {activeTab === 'monthly' && monthlySeasonLabel(Number(season))
+            ? `マンスリーチャレンジ ${monthlySeasonLabel(Number(season))}`
+            : data.seasonLabel} ランキング
         </h1>
 
         <p style={{ fontSize: '12px', color: '#6b7280', marginBottom: '8px' }}>
@@ -171,6 +210,13 @@ export default function RankingHistorySeasonPage() {
             onClick={() => setActiveTab('challenge')}
           >
             チャレンジモード
+          </button>
+          <button
+            type="button"
+            style={activeTab === 'monthly' ? activeTabStyle : tabStyle}
+            onClick={() => setActiveTab('monthly')}
+          >
+            マンスリーチャレンジ
           </button>
         </div>
 
@@ -260,6 +306,55 @@ export default function RankingHistorySeasonPage() {
                 ))}
               </tbody>
             </table>
+          </div>
+        )}
+
+        {activeTab === 'monthly' && (
+          <div>
+            <h2 style={{ fontSize: '16px', fontWeight: 600, marginBottom: '4px' }}>
+              マンスリーチャレンジ TOP10
+            </h2>
+            {(!monthly || monthly.season !== season) && <p>読み込み中です...</p>}
+            {monthly?.season === season && monthly.error && <p role="alert">{monthly.error}</p>}
+            {monthly?.season === season && monthly.available === false && (
+              <p>このシーズンのマンスリーチャレンジ履歴はありません。</p>
+            )}
+            {monthly?.season === season && monthly.available && (
+              <>
+                <table style={tableStyle}>
+                  <thead>
+                    <tr>
+                      <th style={thStyle}>順位</th>
+                      <th style={thStyle}>名前</th>
+                      <th style={{ ...thStyle, textAlign: 'right' }}>正解数</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {monthly.ranking.length === 0 && (
+                      <tr><td style={tdStyle} colSpan={3}>データなし</td></tr>
+                    )}
+                    {monthly.ranking.map((user) => (
+                      <tr key={user.user_id}>
+                        <td style={tdStyle}>{user.rank}</td>
+                        <td style={tdStyle}>{user.display_name?.trim() || user.username || '名無し'}</td>
+                        <td style={tdRight}>{user.best_correct} / 100</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                <details style={{ marginTop: '16px' }}>
+                  <summary>出題された100問を見る</summary>
+                  {monthly.questions.map((question, index) => (
+                    <div key={question.id} style={{ padding: '12px 0', borderBottom: '1px solid #e5e7eb' }}>
+                      <p>{index + 1}. {question.question}</p>
+                      {question.options?.map((option, i) => <p key={i}>{option}</p>)}
+                      <p>正解: {question.correct}</p>
+                      {question.altAnswers?.length > 0 && <p>別解: {question.altAnswers.join(', ')}</p>}
+                    </div>
+                  ))}
+                </details>
+              </>
+            )}
           </div>
         )}
 

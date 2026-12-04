@@ -73,6 +73,11 @@ export default function ChallengeStartPage() {
     }
   };
 
+  const handleMonthlyStart = () => {
+    if (!me || loadingStart) return;
+    router.push('/challenge/monthly');
+  };
+
   const disabled = loadingMe || loadingStart || !me || alreadyPlayed;
 
   return (
@@ -101,6 +106,15 @@ export default function ChallengeStartPage() {
             <li>3問ミスしたら終了。</li>
             <li>正解ごとに 50 ベリー獲得。</li>
           </ul>
+
+            <h3 className="text-base font-extrabold mt-4 mb-2 text-sky-800">
+              【マンスリーチャレンジ】
+            </h3>
+            <ul className="list-disc list-inside text-sm space-y-1 text-slate-800">
+              <li>マンスリーチャレンジは月に1回だけ全員共通の100問を解く。</li>
+              <li>マンスリーチャレンジはランキングにも反映される。</li>
+              <li>マンスリーチャレンジは100問を45分で解き、1問ごとの正誤判定は行われず、最後に100問正誤判定が見れる。</li>
+            </ul>
         </section>
 
         {/* ステータス */}
@@ -133,6 +147,25 @@ export default function ChallengeStartPage() {
               {disabled ? '挑戦できません' : 'チャレンジを始める'}
             </button>
           </div>
+        </section>
+
+        {/* マンスリーチャレンジ */}
+        <section className="bg-white border border-sky-100 rounded-3xl p-4 shadow-sm">
+          <p className="text-sm text-slate-700 font-semibold mb-4">
+            マンスリーチャレンジを始める（月に１回）
+          </p>
+          <button
+            type="button"
+            disabled={!me || loadingStart}
+            onClick={handleMonthlyStart}
+            className={`w-full py-3 rounded-full text-sm font-bold shadow ${
+              !me || loadingStart
+                ? 'bg-slate-300 text-slate-500'
+                : 'bg-purple-400 hover:bg-purple-500 text-white'
+            }`}
+          >
+            マンスリーチャレンジを開始
+          </button>
         </section>
       </main>
     </div>
