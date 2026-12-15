@@ -9,43 +9,25 @@ import {
   CARD_DEFS,
   DECK_SIZE,
   MAX_COPIES,
-  STANDARD_DECK,
   STANDARD_CARD_POOL,
-  VILLAINS_DECK,
   VILLAINS_CARD_POOL,
-  REVOLUTIONARY_DECK,
   REVOLUTIONARY_CARD_POOL,
-  WORLD_DECK,
   WORLD_CARD_POOL,
-  KID_DECK,
   KID_CARD_POOL,
-  PRISONER_DECK,
   PRISONER_CARD_POOL,
-  SHABONDY_DECK,
   SHABONDY_CARD_POOL,
-  WALRUS_DECK,
   WALRUS_CARD_POOL,
-  SHANDIA_DECK,
   SHANDIA_CARD_POOL,
   ALL_DECK_CARDS,
   EXPANSION_1_CARDS,
   normalizeDeck,
 } from '../../../lib/tcgCards.js';
 import { drawRandomDeckPool, isValidRandomDeckPool } from '../../../lib/tcgRandomDeck.js';
+import { addChoiceCards, CHOICE_REROLLS, CHOICE_ROUNDS, drawChoiceOptions, rerollChoiceOptions } from '../../../lib/tcgChoiceDeck.js';
+import { INITIAL_DECKS } from '../../../lib/tcgInitialDecks.js';
 
 const BOARD_SIZE = 5;
 const DECKS_KEY = 'tcg_custom_decks';
-const INITIAL_DECKS = [
-  { id: 'standard', name: 'スタンダードデッキ', cards: STANDARD_DECK, allowedCards: STANDARD_CARD_POOL, fixed: true },
-  { id: 'villains', name: 'ヴィランズデッキ', cards: VILLAINS_DECK, allowedCards: VILLAINS_CARD_POOL, fixed: true },
-  { id: 'revolutionary', name: '革命軍デッキ', cards: REVOLUTIONARY_DECK, allowedCards: REVOLUTIONARY_CARD_POOL, fixed: true },
-  { id: 'world', name: '世界会議デッキ', cards: WORLD_DECK, allowedCards: WORLD_CARD_POOL, fixed: true },
-  { id: 'kid', name: 'キッド海賊団デッキ', cards: KID_DECK, allowedCards: KID_CARD_POOL, fixed: true },
-  { id: 'prisoner', name: '囚人デッキ', cards: PRISONER_DECK, allowedCards: PRISONER_CARD_POOL, fixed: true },
-  { id: 'shabondy', name: 'シャボン舞う諸島デッキ', cards: SHABONDY_DECK, allowedCards: SHABONDY_CARD_POOL, fixed: true },
-  { id: 'walrus', name: 'セイウチの学校デッキ', cards: WALRUS_DECK, allowedCards: WALRUS_CARD_POOL, fixed: true },
-  { id: 'shandia', name: 'シャンディアデッキ', cards: SHANDIA_DECK, allowedCards: SHANDIA_CARD_POOL, fixed: true },
-];
 
 function loadCustomDecks() {
   try {
@@ -54,7 +36,7 @@ function loadCustomDecks() {
       const allowedCards = Array.isArray(d.allowedCards)
         ? d.allowedCards.filter((id) => CARD_DEFS[id])
         : null;
-      const kind = ['initial-edit', 'new', 'random'].includes(d.kind)
+      const kind = ['initial-edit', 'new', 'random', 'choice'].includes(d.kind)
         ? d.kind
         : allowedCards && ALL_DECK_CARDS.some((id) => !allowedCards.includes(id))
           ? 'initial-edit'
@@ -341,6 +323,7 @@ function DeckSelect({ onStart, onBack, editOnly = false, lobby, onSpectate, conn
   const [selected, setSelected] = useState('standard');
   const [category, setCategory] = useState('initial');
   const [editing, setEditing] = useState(null); // { id, name, cards }
+  const [choice, setChoice] = useState(null);
   const [deckError, setDeckError] = useState('');
 
   // localStorage はクライアントでのみ読めるため、マウント後に非同期で読み込む（SSRとの不一致を避ける）
@@ -446,6 +429,100 @@ function DeckSelect({ onStart, onBack, editOnly = false, lobby, onSpectate, conn
     }
   };
 
+  const startChoiceDeck = () => {
+    try {
+      setDeckError('');
+      setChoice({ round: 1, cards: {}, options: drawChoiceOptions(1, {}), name: 'choiceデッキ', rerollsRemaining: CHOICE_REROLLS });
+    } catch (error) {
+      setDeckError(error.message);
+    }
+  };
+
+  const rerollChoice = () => {
+    try {
+      setChoice(rerollChoiceOptions(choice));
+      setDeckError('');
+    } catch (error) {
+      setDeckError(error.message);
+    }
+  };
+
+  const chooseCards = (option) => {
+    try {
+      const cards = addChoiceCards(choice.cards, option);
+      if (choice.round === CHOICE_ROUNDS) {
+        if (!normalizeDeck(cards)) throw new Error('完成したデッキの枚数が不正です。');
+        const id = `d${Date.now().toString(36)}`;
+        persist([...custom, {
+          id,
+          name: choice.name.trim().slice(0, 20) || 'choiceデッキ',
+          cards,
+          allowedCards: null,
+          kind: 'choice',
+        }]);
+        setCategory('choice');
+        setSelected(id);
+        setChoice(null);
+      } else {
+        const round = choice.round + 1;
+        setChoice({ ...choice, cards, round, options: drawChoiceOptions(round, cards) });
+      }
+      setDeckError('');
+    } catch (error) {
+      setDeckError(error.message);
+    }
+  };
+
+  if (choice) {
+    return (
+      <main className="deck-page">
+        <style>{css}</style>
+        <div className="deck-head">
+          <h1>choice デッキ作成</h1>
+          <input className="deck-name" aria-label="デッキ名" value={choice.name} maxLength={20}
+            onChange={(event) => setChoice({ ...choice, name: event.target.value })} />
+          <span className="deck-total">{sumCards(choice.cards)} / {DECK_SIZE}</span>
+          <button className="btn ghost" onClick={() => {
+            if (window.confirm('choiceデッキの作成を中止しますか？')) {
+              setChoice(null);
+              setDeckError('');
+            }
+          }}>キャンセル</button>
+        </div>
+        <p>{choice.round} / {CHOICE_ROUNDS} 回目：どちらかを選んでください。</p>
+        {choice.round >= 11 && choice.round <= 15 && <p>各セットは同じ初期デッキのカードで構成されています。</p>}
+        <button type="button" className="btn" disabled={choice.rerollsRemaining === 0} onClick={rerollChoice}>
+          2択を再抽選（残り {choice.rerollsRemaining} 回）
+        </button>
+        <p>再抽選では同じカードが再び出る場合があります。</p>
+        {deckError && <p role="alert">{deckError}</p>}
+        <div className="choice-options">
+          {choice.options.map((option, index) => (
+            <section key={index} className="deck-group">
+              <h2>選択肢 {index + 1}</h2>
+              <div className="deck-grid">
+                {option.map(({ id, count }) => {
+                  const def = CARD_DEFS[id];
+                  return (
+                    <div className="deck-item" key={id}>
+                      <div className="deck-art"><CardArt defId={id} /></div>
+                      <div className="di-name">{def.name} ×{count}</div>
+                      <div className="di-stats">COST {def.cost} / POWER {def.power}{def.blocker ? ' / ブロッカー' : ''}</div>
+                      <div className="di-text"><CardText defId={id} text={def.text} /></div>
+                    </div>
+                  );
+                })}
+              </div>
+              <button type="button" className="btn end" onClick={() => chooseCards(option)}>
+                選択肢 {index + 1} を選ぶ
+              </button>
+            </section>
+          ))}
+        </div>
+      </main>
+    );
+  }
+
   if (editing) {
     const total = sumCards(editing.cards);
     const setCount = (id, delta) =>
@@ -475,7 +552,7 @@ function DeckSelect({ onStart, onBack, editOnly = false, lobby, onSpectate, conn
         </div>
         {deckError && <p role="alert">{deckError}</p>}
         {editing.kind === 'random' && (
-          <p>抽選された40枚の中から30枚を選んでください。各カードの当選枚数まで編成できます。新規抽選ではジョイボーイ、ハン・バーガー、マリ、タラッサ・ルーカスは対象外です。</p>
+          <p>抽選された40枚の中から30枚を選んでください。各カードの当選枚数まで編成できます。新規抽選ではジョイボーイ、ハン・バーガー、ナシ、タラッサ・ルーカスは対象外です。</p>
         )}
         {(() => {
           const pools = editing.kind === 'random' ? [
@@ -553,6 +630,7 @@ function DeckSelect({ onStart, onBack, editOnly = false, lobby, onSpectate, conn
             <option value="initial-edit">初期デッキ編集</option>
             <option value="new">完全新規デッキ</option>
             <option value="random">30/40ランダム編成</option>
+            <option value="choice">choice</option>
           </select>
         </label>
         {categoryDecks.length > 0 && (
@@ -576,6 +654,11 @@ function DeckSelect({ onStart, onBack, editOnly = false, lobby, onSpectate, conn
               <p>編集デッキはまだありません。初期デッキを選び、「コピーして編集」から作成できます。</p>
               <button className="btn" onClick={() => changeCategory('initial')}>初期デッキを選ぶ</button>
             </>
+          ) : category === 'choice' ? (
+            <>
+              <p>choiceデッキはまだありません。</p>
+              <button className="btn end" onClick={startChoiceDeck}>choiceデッキを作成</button>
+            </>
           ) : category === 'random' ? (
             <>
               <p>30/40ランダムデッキはまだありません。</p>
@@ -586,6 +669,7 @@ function DeckSelect({ onStart, onBack, editOnly = false, lobby, onSpectate, conn
               <p>完全新規デッキはまだありません。</p>
               <button className="btn end" onClick={startNewDeck}>完全新規デッキを作成</button>
               <button className="btn" onClick={startRandomDeck}>30/40ランダム編成を作成</button>
+              <button className="btn" onClick={startChoiceDeck}>choiceデッキを作成</button>
             </>
           )}
         </div>
@@ -604,11 +688,14 @@ function DeckSelect({ onStart, onBack, editOnly = false, lobby, onSpectate, conn
             {!editOnly && (
               <button className="btn end" disabled={!!lobby && connection !== 'connected'} onClick={() => onStart(current.cards)}>このデッキで対戦</button>
             )}
-            <button className="btn" onClick={() => startEdit(current)}>
-              {current.fixed ? 'コピーして編集' : '編集'}
-            </button>
+            {current.kind !== 'choice' && (
+              <button className="btn" onClick={() => startEdit(current)}>
+                {current.fixed ? 'コピーして編集' : '編集'}
+              </button>
+            )}
             {category === 'new' && <button className="btn" onClick={startNewDeck}>完全新規作成</button>}
             {(category === 'new' || category === 'random') && <button className="btn" onClick={startRandomDeck}>30/40ランダム編成を作成</button>}
+            {(category === 'new' || category === 'choice') && <button className="btn" onClick={startChoiceDeck}>choiceデッキを作成</button>}
             {!current.fixed && (
               <button className="btn ghost" onClick={() => removeDeck(current)}>削除</button>
             )}
@@ -1736,6 +1823,9 @@ body { margin: 0; background: #eaf3ff; }
 .deck-group summary { padding: 12px; font-weight: bold; cursor: pointer; }
 .deck-group .deck-grid { padding: 0 12px 12px; }
 .deck-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
+.choice-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 12px; align-items: start; }
+.choice-options .deck-group { padding: 12px; }
+.choice-options .deck-grid { padding: 12px 0; }
 .deck-item { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px; border: 2px solid #b7cde6; border-radius: 10px; background: #fff; }
 .deck-item.in { border-color: #3fb584; }
 .deck-art { width: 100px; height: 100px; display: flex; }
