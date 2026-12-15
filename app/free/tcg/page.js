@@ -31,6 +31,7 @@ import {
   EXPANSION_1_CARDS,
   normalizeDeck,
 } from '../../../lib/tcgCards.js';
+import { drawRandomDeckPool, isValidRandomDeckPool } from '../../../lib/tcgRandomDeck.js';
 
 const BOARD_SIZE = 5;
 const DECKS_KEY = 'tcg_custom_decks';
@@ -53,19 +54,22 @@ function loadCustomDecks() {
       const allowedCards = Array.isArray(d.allowedCards)
         ? d.allowedCards.filter((id) => CARD_DEFS[id])
         : null;
-      const kind = ['initial-edit', 'new'].includes(d.kind)
+      const kind = ['initial-edit', 'new', 'random'].includes(d.kind)
         ? d.kind
         : allowedCards && ALL_DECK_CARDS.some((id) => !allowedCards.includes(id))
           ? 'initial-edit'
           : 'new';
+      const cards = normalizeDeck(d.cards);
+      if (kind === 'random' && !isValidRandomDeckPool(d.randomPool, cards)) return null;
       return {
         id: String(d.id),
         name: String(d.name || 'マイデッキ'),
-        cards: normalizeDeck(d.cards),
+        cards,
         allowedCards,
         kind,
+        ...(kind === 'random' ? { randomPool: d.randomPool } : {}),
       };
-    }).filter((d) => d.cards);
+    }).filter((d) => d?.cards);
   } catch {
     return [];
   }
@@ -337,6 +341,7 @@ function DeckSelect({ onStart, onBack, editOnly = false, lobby, onSpectate, conn
   const [selected, setSelected] = useState('standard');
   const [category, setCategory] = useState('initial');
   const [editing, setEditing] = useState(null); // { id, name, cards }
+  const [deckError, setDeckError] = useState('');
 
   // localStorage はクライアントでのみ読めるため、マウント後に非同期で読み込む（SSRとの不一致を避ける）
   useEffect(() => {
@@ -360,6 +365,7 @@ function DeckSelect({ onStart, onBack, editOnly = false, lobby, onSpectate, conn
   };
 
   const changeCategory = (nextCategory) => {
+    setDeckError('');
     setCategory(nextCategory);
     const first = nextCategory === 'initial'
       ? INITIAL_DECKS[0]
@@ -377,12 +383,20 @@ function DeckSelect({ onStart, onBack, editOnly = false, lobby, onSpectate, conn
       id: deck.fixed ? null : deck.id,
       name,
       cards: { ...deck.cards },
-      allowedCards: [...new Set([...(deck.allowedCards || ALL_DECK_CARDS), ...EXPANSION_1_CARDS])],
+      allowedCards: deck.kind === 'random'
+        ? Object.keys(deck.randomPool)
+        : [...new Set([...(deck.allowedCards || ALL_DECK_CARDS), ...EXPANSION_1_CARDS])],
       kind: deck.kind || (deck.fixed ? 'initial-edit' : 'new'),
+      ...(deck.kind === 'random' ? { randomPool: { ...deck.randomPool } } : {}),
     });
   };
 
   const saveEdit = () => {
+    if (!normalizeDeck(editing.cards) ||
+        (editing.kind === 'random' && !isValidRandomDeckPool(editing.randomPool, editing.cards))) {
+      setDeckError('デッキの内容を確認してください。');
+      return;
+    }
     const id = editing.id || `d${Date.now().toString(36)}`;
     const entry = {
       id,
@@ -390,11 +404,13 @@ function DeckSelect({ onStart, onBack, editOnly = false, lobby, onSpectate, conn
       cards: editing.cards,
       allowedCards: editing.allowedCards,
       kind: editing.kind,
+      ...(editing.kind === 'random' ? { randomPool: editing.randomPool } : {}),
     };
     persist(editing.id ? custom.map((d) => (d.id === id ? entry : d)) : [...custom, entry]);
     setCategory(entry.kind);
     setSelected(id);
     setEditing(null);
+    setDeckError('');
   };
 
   const removeDeck = (deck) => {
@@ -413,12 +429,30 @@ function DeckSelect({ onStart, onBack, editOnly = false, lobby, onSpectate, conn
       allowedCards: ALL_DECK_CARDS,
     });
 
+  const startRandomDeck = () => {
+    try {
+      const randomPool = drawRandomDeckPool();
+      setDeckError('');
+      setEditing({
+        id: null,
+        name: '30/40ランダムデッキ',
+        cards: {},
+        allowedCards: Object.keys(randomPool),
+        randomPool,
+        kind: 'random',
+      });
+    } catch (error) {
+      setDeckError(error.message);
+    }
+  };
+
   if (editing) {
     const total = sumCards(editing.cards);
     const setCount = (id, delta) =>
       setEditing((e) => {
         const n = (e.cards[id] || 0) + delta;
-        if (n < 0 || n > MAX_COPIES || total + delta > DECK_SIZE) return e;
+        const limit = e.kind === 'random' ? (e.randomPool[id] || 0) : MAX_COPIES;
+        if (n < 0 || n > limit || sumCards(e.cards) + delta > DECK_SIZE) return e;
         const cards = { ...e.cards, [id]: n };
         if (n === 0) delete cards[id];
         return { ...e, cards };
@@ -439,8 +473,14 @@ function DeckSelect({ onStart, onBack, editOnly = false, lobby, onSpectate, conn
           <button className="btn end" disabled={total !== DECK_SIZE} onClick={saveEdit}>保存</button>
           <button className="btn ghost" onClick={() => setEditing(null)}>キャンセル</button>
         </div>
+        {deckError && <p role="alert">{deckError}</p>}
+        {editing.kind === 'random' && (
+          <p>抽選された40枚の中から30枚を選んでください。各カードの当選枚数まで編成できます。新規抽選ではジョイボーイ、ハン・バーガー、マリ、タラッサ・ルーカスは対象外です。</p>
+        )}
         {(() => {
-          const pools = [
+          const pools = editing.kind === 'random' ? [
+            ['抽選されたカード', editing.allowedCards],
+          ] : [
             ['スタンダードデッキ', STANDARD_CARD_POOL],
             ['ヴィランズデッキ', VILLAINS_CARD_POOL],
             ['革命軍デッキ', REVOLUTIONARY_CARD_POOL],
@@ -453,13 +493,13 @@ function DeckSelect({ onStart, onBack, editOnly = false, lobby, onSpectate, conn
             ['拡張パック第1弾', EXPANSION_1_CARDS],
           ];
           const grouped = new Set(pools.flatMap(([, cards]) => cards));
-          pools.push(['その他のカード', editing.allowedCards.filter((id) => !grouped.has(id))]);
+          if (editing.kind !== 'random') pools.push(['その他のカード', editing.allowedCards.filter((id) => !grouped.has(id))]);
           const allowed = new Set(editing.allowedCards);
           return pools.map(([name, cards]) => {
             const ids = [...new Set(cards)].filter((id) => allowed.has(id));
             if (!ids.length) return null;
             return (
-              <details key={name} className="deck-group">
+              <details key={name} className="deck-group" open={editing.kind === 'random' ? true : undefined}>
                 <summary>{name}（{ids.length}種類）</summary>
                 <div className="deck-grid">
           {ids.map((id) => {
@@ -471,10 +511,11 @@ function DeckSelect({ onStart, onBack, editOnly = false, lobby, onSpectate, conn
                 <div className="di-name">{def.name}</div>
                 <div className="di-stats">COST {def.cost} / POWER {def.power}{def.blocker ? ' / ブロッカー' : ''}</div>
                 <div className="di-text"><CardText defId={id} text={def.text} /></div>
+                {editing.kind === 'random' && <div>当選 {editing.randomPool[id]}枚</div>}
                 <div className="di-ctrl">
                   <button className="btn small" disabled={n <= 0} onClick={() => setCount(id, -1)}>−</button>
                   <b>{n}</b>
-                  <button className="btn small" disabled={n >= MAX_COPIES || total >= DECK_SIZE} onClick={() => setCount(id, 1)}>＋</button>
+                  <button className="btn small" disabled={n >= (editing.kind === 'random' ? editing.randomPool[id] : MAX_COPIES) || total >= DECK_SIZE} onClick={() => setCount(id, 1)}>＋</button>
                 </div>
               </div>
             );
@@ -511,6 +552,7 @@ function DeckSelect({ onStart, onBack, editOnly = false, lobby, onSpectate, conn
             <option value="initial">初期デッキ（実装済み）</option>
             <option value="initial-edit">初期デッキ編集</option>
             <option value="new">完全新規デッキ</option>
+            <option value="random">30/40ランダム編成</option>
           </select>
         </label>
         {categoryDecks.length > 0 && (
@@ -526,6 +568,7 @@ function DeckSelect({ onStart, onBack, editOnly = false, lobby, onSpectate, conn
           </label>
         )}
       </div>
+      {deckError && <p role="alert">{deckError}</p>}
       {!current && (
         <div className="deck-empty" role="status">
           {category === 'initial-edit' ? (
@@ -533,10 +576,16 @@ function DeckSelect({ onStart, onBack, editOnly = false, lobby, onSpectate, conn
               <p>編集デッキはまだありません。初期デッキを選び、「コピーして編集」から作成できます。</p>
               <button className="btn" onClick={() => changeCategory('initial')}>初期デッキを選ぶ</button>
             </>
+          ) : category === 'random' ? (
+            <>
+              <p>30/40ランダムデッキはまだありません。</p>
+              <button className="btn end" onClick={startRandomDeck}>30/40ランダム編成を作成</button>
+            </>
           ) : (
             <>
               <p>完全新規デッキはまだありません。</p>
               <button className="btn end" onClick={startNewDeck}>完全新規デッキを作成</button>
+              <button className="btn" onClick={startRandomDeck}>30/40ランダム編成を作成</button>
             </>
           )}
         </div>
@@ -559,6 +608,7 @@ function DeckSelect({ onStart, onBack, editOnly = false, lobby, onSpectate, conn
               {current.fixed ? 'コピーして編集' : '編集'}
             </button>
             {category === 'new' && <button className="btn" onClick={startNewDeck}>完全新規作成</button>}
+            {(category === 'new' || category === 'random') && <button className="btn" onClick={startRandomDeck}>30/40ランダム編成を作成</button>}
             {!current.fixed && (
               <button className="btn ghost" onClick={() => removeDeck(current)}>削除</button>
             )}
