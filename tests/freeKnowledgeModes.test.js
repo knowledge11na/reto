@@ -70,6 +70,25 @@ test('punk simultaneous drafts stay private, then timer produces the composed se
   assert.equal(players[0].state.drafts.length, 4);
 });
 
+test('punk bulk drafts update only the author and validate the entire submission', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const { join } = harness('punk', 4);
+  const players = [0, 1, 2, 3].map(join);
+  players[0].send('knowledge:action', { type: 'start', settings: { stella: '0', minutes: 1, stealthCount: 1, discussion: 30, symbolsOpen: true } });
+  const values = ['あ', 'い', 'う', 'え', 'お', ''];
+  players[1].send('knowledge:action', { type: 'draft-all', values });
+  assert.deepEqual(players[1].state.draft, values);
+  assert.deepEqual(players[2].state.draft, Array(6).fill(''));
+  assert.equal(players[0].state.draft, null);
+  players[1].send('knowledge:action', { type: 'draft-all', values: ['変', '更', '無', '効', '字', '。'] });
+  assert.match(players[1].errors.at(-1), /入力内容/);
+  assert.deepEqual(players[1].state.draft, values);
+  players[0].send('knowledge:action', { type: 'draft-all', values });
+  assert.match(players[0].errors.at(-1), /入力できません/);
+  t.mock.timers.tick(60000);
+  assert.deepEqual(players[0].state.composed, ['あ', '？', '？', 'え', '？', '。']);
+});
+
 test('battle mode enforces turns and advances with an automatic hint on timeout', (t) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   const { join } = harness('vivre', 2);

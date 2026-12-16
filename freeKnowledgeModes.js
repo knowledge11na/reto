@@ -199,6 +199,15 @@ export function setupFreeKnowledgeModes(io, loaders = {}) {
           const index = Number(payload.index);
           if (!Number.isInteger(index) || index < 0 || index >= game.chars.length || (symbol(game.chars[index]) && game.settings.symbolsOpen)) throw new Error('その場所には入力できません。');
           game.drafts[seat][index] = Array.from(String(payload.value ?? ''))[0] || '';
+        } else if (game.kind === 'punk' && type === 'draft-all') {
+          if (game.phase !== 'input' || seat === game.stella || Date.now() >= game.deadline) throw new Error('今は入力できません。');
+          const values = payload.values;
+          if (!Array.isArray(values) || values.length !== game.chars.length ||
+              values.some((value, index) => typeof value !== 'string' || Array.from(value).length > 1 ||
+                (symbol(game.chars[index]) && game.settings.symbolsOpen && value !== ''))) {
+            throw new Error('入力内容が正しくありません。');
+          }
+          game.drafts[seat] = [...values];
         } else if (game.kind === 'punk' && type === 'stealth') {
           if (game.phase !== 'input' || game.roles[seat] !== 'york' || Date.now() >= game.deadline || game.stealth.length >= game.settings.stealthCount) throw new Error('ステルスを使用できません。');
           const index = Number(payload.index);

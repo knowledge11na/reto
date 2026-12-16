@@ -3,6 +3,8 @@
 import { useEffect, useState } from 'react';
 import io from 'socket.io-client';
 import FreeRematchButtons from './FreeRematchButtons.js';
+import PunkSentenceInput from './PunkSentenceInput.js';
+import { distributePunkText, punkDraftToText } from '../lib/punkRecordsInput.js';
 
 const roomFromUrl = () => new URLSearchParams(window.location.search).get('room') || '';
 
@@ -55,6 +57,37 @@ function Settings({ game, send }) {
   );
 }
 
+function PunkDraft({ game, send }) {
+  const [draft, setDraft] = useState(() => [...game.draft]);
+  const [sentence, setSentence] = useState(() => punkDraftToText(game.template, game.draft));
+
+  const changeSentence = (value, commit) => {
+    setSentence(value);
+    if (!commit) return;
+    const { values } = distributePunkText(game.template, value);
+    setDraft(values);
+    send('draft-all', { values });
+  };
+  const changeCell = (index, value) => {
+    const values = [...draft];
+    values[index] = value;
+    setDraft(values);
+    setSentence(punkDraftToText(game.template, values));
+    send('draft', { index, value });
+  };
+
+  return <section className={box}>
+    <p>全文を入力できます。黄色の担当マスだけが採用されます。他の人の入力は見えません。</p>
+    <PunkSentenceInput value={sentence} onChange={changeSentence} overflow={distributePunkText(game.template, sentence).overflow} />
+    <div className="mt-3 flex flex-wrap gap-1">
+      {game.template.map((char, index) => char !== null
+        ? <span key={index} className="grid h-10 w-10 place-items-center rounded bg-slate-200">{char}</span>
+        : <input key={index} aria-label={`${index + 1}文字目`} className={`h-10 w-10 rounded border text-center ${game.owners[index] === game.you ? 'border-yellow-600 bg-yellow-100' : 'border-slate-300'}`}
+          value={draft[index] || ''} onChange={(e) => changeCell(index, e.target.value)} />)}
+    </div>
+  </section>;
+}
+
 function Punk({ game, send }) {
   const [answer, setAnswer] = useState('');
   const [stealthIndex, setStealthIndex] = useState('');
@@ -70,15 +103,7 @@ function Punk({ game, send }) {
       {game.message && <p>{game.message}</p>}
     </div>
     {game.phase === 'input' && (author ? <>
-      <section className={box}>
-        <p>全文を入力できます。黄色の担当マスだけが採用されます。他の人の入力は見えません。</p>
-        <div className="mt-3 flex flex-wrap gap-1">
-          {game.template.map((char, index) => char !== null
-            ? <span key={index} className="grid h-10 w-10 place-items-center rounded bg-slate-200">{char}</span>
-            : <input key={index} aria-label={`${index + 1}文字目`} className={`h-10 w-10 rounded border text-center ${game.owners[index] === game.you ? 'border-yellow-600 bg-yellow-100' : 'border-slate-300'}`}
-              defaultValue={game.draft[index]} onChange={(e) => send('draft', { index, value: e.target.value })} />)}
-        </div>
-      </section>
+      <PunkDraft game={game} send={send} />
       {game.role === 'york' && <section className={`${box} space-y-2`}>
         <h2 className="font-bold">ヨークのステルス（残り{game.stealthLeft}回）</h2>
         <button className={button} disabled={!game.stealth.length} onClick={() => send('undo-stealth')}>直前のステルスを取り消す</button>

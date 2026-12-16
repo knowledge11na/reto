@@ -4,6 +4,8 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
+import PunkSentenceInput from '../../../components/PunkSentenceInput.js';
+import { distributePunkText, punkDraftToText } from '../../../lib/punkRecordsInput.js';
 
 
 const MAX_PLAYERS = 7;
@@ -214,6 +216,7 @@ export default function PunkRecordsPage() {
   // 各プレイヤーが書いた文全体（担当外の欄の下書き）。{ プレイヤー番号: { 文字位置: 文字 } }
   const [drafts, setDrafts] =
     useState({});
+  const [sentence, setSentence] = useState('');
 
   // -------------------------
   // ゲーム
@@ -668,6 +671,7 @@ setStealthType('character');
       return;
     }
 
+    setSentence('');
     setCurrentPlayerRole(
       currentInputPlayer.role
     );
@@ -762,6 +766,41 @@ function isCurrentPlayersSlot(
   // 文字入力
   // -------------------------
 
+  const inputTemplate = descriptionChars.map((char) =>
+    symbolsOpen && isOpenSymbol(char) ? char : null
+  );
+
+  function sentenceFromCells(changedIndex, value) {
+    const pid = currentInputPlayer.id;
+    const values = descriptionChars.map((_, index) =>
+      index === changedIndex ? value
+        : isCurrentPlayersSlot(index) ? inputValues[index] || ''
+          : drafts[pid]?.[index] || ''
+    );
+    return punkDraftToText(inputTemplate, values);
+  }
+
+  function handleSentenceInput(value, commit) {
+    setSentence(value);
+    if (!commit || !currentInputPlayer) return;
+    const { values } = distributePunkText(inputTemplate, value);
+    const pid = currentInputPlayer.id;
+    setInputValues((prev) => {
+      const next = { ...prev };
+      values.forEach((char, index) => {
+        if (inputTemplate[index] === null && isCurrentPlayersSlot(index)) next[index] = char;
+      });
+      return next;
+    });
+    setDrafts((prev) => {
+      const next = { ...(prev[pid] || {}) };
+      values.forEach((char, index) => {
+        if (inputTemplate[index] === null && !isCurrentPlayersSlot(index)) next[index] = char;
+      });
+      return { ...prev, [pid]: next };
+    });
+  }
+
   function handleCharacterInput(
   charIndex,
   value
@@ -779,6 +818,7 @@ function isCurrentPlayersSlot(
     [charIndex]:
       String(value ?? ''),
   }));
+  setSentence(sentenceFromCells(charIndex, String(value ?? '')));
 }
 
   function handleDraftInput(
@@ -798,6 +838,7 @@ function isCurrentPlayersSlot(
         [charIndex]: String(value ?? ''),
       },
     }));
+    setSentence(sentenceFromCells(charIndex, String(value ?? '')));
   }
 
   function handleStealthInput(
@@ -1808,6 +1849,12 @@ function renderDescription(
                   他のプレイヤーが入力した文字は
                   見えません。
                 </p>
+
+                <PunkSentenceInput
+                  value={sentence}
+                  onChange={handleSentenceInput}
+                  overflow={distributePunkText(inputTemplate, sentence).overflow}
+                />
 
                 {inputTimeMin > 0 && (
                   <div
