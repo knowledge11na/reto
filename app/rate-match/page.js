@@ -106,6 +106,13 @@ function TeamCardMini({ member }) {
 
 const FREE_GAMES = [
   {
+    id: 'quiz-derby',
+    name: 'クイズダービー',
+    description: 'クイズで資金を増やし、馬を応援する競馬ゲーム',
+    minPlayers: 1, maxPlayers: 4, available: true,
+    rulePath: '/free/quiz-derby/rules',
+  },
+  {
     id: 'punkrecords',
     name: 'パンクレコーズ',
     description: '4人で説明文を作り、ヨークを見破るゲーム',
@@ -545,6 +552,16 @@ if (gameId === 'tcg') {
 if (gameId === 'punkrecords' || gameId === 'vivre-search') {
   if (payload.knowledgeToken) sessionStorage.setItem(`knowledge_token_${roomId}`, payload.knowledgeToken);
   router.push(`/free/${gameId}?room=${encodeURIComponent(roomId)}`);
+  return;
+}
+
+if (gameId === 'quiz-derby') {
+  if (!payload.derbyToken) {
+    setFreeError('クイズダービーの参加情報を受け取れませんでした。ゲームサーバーを再起動してから、もう一度開始してください。');
+    return;
+  }
+  sessionStorage.setItem(`derby_token_${roomId}`, payload.derbyToken);
+  router.push(`/free/quiz-derby?room=${encodeURIComponent(roomId)}`);
   return;
 }
 

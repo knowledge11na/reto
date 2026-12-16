@@ -10,6 +10,7 @@ import { addBerriesByUserId } from "./lib/berries.js";
 import { setupMeteorMode } from "./meteorMode.js";
 import { setupTcgMode } from "./tcgMode.js";
 import { setupFreeKnowledgeModes } from "./freeKnowledgeModes.js";
+import { setupQuizDerbyMode } from "./quizDerbyMode.js";
 
 const PORT = process.env.PORT || 4000;
 
@@ -58,6 +59,7 @@ const io = new Server(httpServer, {
 setupMeteorMode(io);
 const tcgMode = setupTcgMode(io);
 const knowledgeModes = setupFreeKnowledgeModes(io);
+const quizDerbyMode = setupQuizDerbyMode(io);
 
 // ------------------------------
 // 共通
@@ -225,6 +227,13 @@ function rebindFreeRoomPlayer(room, player, socket) {
       roomId: room.roomId,
       gameId: room.selectedGame,
       knowledgeToken: player.knowledgeToken,
+    });
+  }
+  if (room.selectedGame === "quiz-derby" && player.derbyToken && quizDerbyMode.active(room.roomId)) {
+    socket.emit("free:game-start", {
+      roomId: room.roomId,
+      gameId: room.selectedGame,
+      derbyToken: player.derbyToken,
     });
   }
 }
@@ -1578,6 +1587,24 @@ room.players.set(
           room.players.get(player.socketId).knowledgeToken = player.token;
           io.to(player.socketId).emit("free:game-start", {
             roomId: safeRoomId, gameId: room.selectedGame, knowledgeToken: player.token,
+          });
+        }
+        return;
+      }
+
+      if (room.selectedGame === "quiz-derby") {
+        const participants = Array.from(room.players.values()).map((player) => ({
+          socketId: player.socketId, name: player.name, token: randomBytes(24).toString("hex"),
+        }));
+        if (participants.length < 1 || participants.length > 4 ||
+            !quizDerbyMode.prepare(safeRoomId, participants.map(({ name, token }) => ({ name, token })))) {
+          socket.emit("free:error", { message: "クイズダービーは1〜4人で開始できます。進行中のゲームがないか確認してください。" });
+          return;
+        }
+        for (const player of participants) {
+          room.players.get(player.socketId).derbyToken = player.token;
+          io.to(player.socketId).emit("free:game-start", {
+            roomId: safeRoomId, gameId: room.selectedGame, derbyToken: player.token,
           });
         }
         return;
