@@ -844,7 +844,8 @@ export default function TcgPage() {
 
     const join = () => {
       setConn('connected');
-      const cpuParam = new URLSearchParams(window.location.search).get('cpu') || '';
+      const params = new URLSearchParams(window.location.search);
+      const cpuParam = params.get('cpu') || '';
       let cpuDeck = cpuParam;
       let cpuCards = null;
       let cpuName = '';
@@ -857,7 +858,10 @@ export default function TcgPage() {
         cpuDeck = '';
       }
       const token = solo ? null : sessionStorage.getItem(`tcg_token_${room}`);
-      s.emit('tcg:join', { roomId: room, clientId, name, deck, solo, cpuDeck, cpuCards, cpuName, token });
+      s.emit('tcg:join', {
+        roomId: room, clientId, name, deck, solo, cpuDeck, cpuCards, cpuName, token,
+        cpuQuizMode: params.get('cpuQuiz'), cpuAccuracy: params.get('cpuAccuracy'),
+      });
     };
     s.on('connect', join);
     s.on('disconnect', () => setConn('connecting'));
@@ -1397,7 +1401,7 @@ export default function TcgPage() {
 
       {oppQuizView && (
         <div className="opp-quiz">
-          <b>{pending.answererName || '相手'}が回答中：{pending.title}</b>
+          <b>{pending.answererName || '相手'}が{pending.auto ? '自動回答' : '回答'}中：{pending.title}{pending.step ? `（${pending.step}問目）` : ''}</b>
           <div>【{pending.genre}】{pending.lines.join(' ／ ')}</div>
           {['single', 'multi', 'order'].includes(pending.type) && pending.options?.length > 0 && (
             <div className="opp-quiz-options" aria-label="選択肢">
@@ -1407,6 +1411,7 @@ export default function TcgPage() {
             </div>
           )}
           <div className="timer"><span style={{ width: `${pct}%` }} /></div>
+          {pending.auto && <div>自動回答まで {left} 秒</div>}
         </div>
       )}
 
@@ -1601,7 +1606,7 @@ export default function TcgPage() {
 
       {toast && (
         <div className={`toast ${toast.ok ? 'ok' : 'ng'}`}>
-          <b>{toast.ok ? '正解！' : toast.timeout ? '時間切れ…' : '不正解…'}</b>
+          <b>{toast.auto ? 'CPU：' : ''}{toast.ok ? '正解！' : toast.timeout ? '時間切れ…' : '不正解…'}</b>
           <span>【{toast.genre}】答え：{toast.reveal}</span>
         </div>
       )}

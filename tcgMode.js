@@ -740,20 +740,21 @@ function quizMs(game, owner) {
 }
 
 function ask(game, owner, genres, title, cb, step = null) {
-  // CPUの効果の問題は人間側に出題し、人間の正誤を反転してCPUの結果とする
-  const invert = !!game.seats[owner]?.cpu;
+  const auto = !!game.seats[owner]?.cpu && game.cpuQuizAccuracy != null;
+  const invert = !!game.seats[owner]?.cpu && !auto;
   const answerer = invert ? 1 - owner : owner;
   const start = (q, isTag) => {
-    const ms = isTag ? QUIZ_MS : quizMs(game, answerer);
+    const ms = auto ? 10000 : isTag ? QUIZ_MS : quizMs(game, answerer);
     const pending = {
       kind: 'quiz',
       owner: answerer,
       invert,
+      auto,
       title: invert ? `【CPUの効果】${title} ／ あなたが不正解だと成功、正解すると失敗` : title,
       genre: q.label,
       lines: q.lines,
       ms,
-      strictDeadline: isTag,
+      strictDeadline: auto || isTag,
       quizId: game.quizSeq = (game.quizSeq || 0) + 1,
       deadline: Date.now() + ms,
       q,
@@ -761,7 +762,10 @@ function ask(game, owner, genres, title, cb, step = null) {
       step,
     };
     game.pending = pending;
-    armTimer(game, pending, () => resolveQuiz(game, pending, '', true));
+    armTimer(game, pending, () => {
+      if (auto) resolveQuiz(game, pending, '', false, Math.random() < game.cpuQuizAccuracy / 100);
+      else resolveQuiz(game, pending, '', true);
+    });
   };
   const remaining = shuffle(genres);
   const next = () => {
@@ -821,8 +825,9 @@ function askSeq(game, owner, specs, title, done) {
   next(0);
 }
 
-function resolveQuiz(game, pending, text, timeout) {
-  const ok = !timeout && pending.q.check(text);
+function resolveQuiz(game, pending, text, timeout, autoResult = null) {
+  const auto = typeof autoResult === 'boolean';
+  const ok = auto ? autoResult : !timeout && pending.q.check(text);
   game.pending = null;
   clearTimeout(game.timer);
   game.flashSeq += 1;
@@ -831,13 +836,14 @@ function resolveQuiz(game, pending, text, timeout) {
     owner: pending.owner,
     ok,
     timeout: !!timeout,
+    auto,
     genre: pending.genre,
     reveal: pending.q.reveal,
   };
   addLog(
     game,
     `【${pending.genre}】${game.seats[pending.owner].name}：${timeout ? '時間切れ' : ok ? '正解！' : '不正解'}` +
-      `（回答：${timeout ? 'なし' : (Array.isArray(text) ? text.join(' / ') : String(text ?? '')).trim().slice(0, 40) || 'なし'} ／ 答え：${pending.q.reveal}）`
+      `（${auto ? '自動判定' : `回答：${timeout ? 'なし' : (Array.isArray(text) ? text.join(' / ') : String(text ?? '')).trim().slice(0, 40) || 'なし'}`} ／ 答え：${pending.q.reveal}）`
   );
   pending.cb(pending.invert ? !ok : ok);
 }
@@ -3141,6 +3147,7 @@ function pendingView(game, viewer) {
       lines: p.lines,
       step: p.step,
       quizId: p.quizId,
+      auto: !!p.auto,
       answererName: game.seats[p.owner]?.name || 'プレイヤー',
       type: p.q.type || 'text',
       options: p.q.options,
@@ -3295,6 +3302,7 @@ function scheduleCpu(game) {
   const cpu = game.seats.findIndex((s) => s?.cpu);
   if (cpu < 0) return;
   const p = game.pending;
+  if (p?.kind === 'quiz' && p.auto) return;
   if (p ? p.owner !== cpu : game.current !== cpu) return;
   game.cpuTimer = setTimeout(() => {
     game.cpuTimer = null;
@@ -3335,6 +3343,7 @@ function cpuStep(game, cpu) {
   const p = game.pending;
   if (p) {
     if (p.owner !== cpu) return;
+    if (p.kind === 'quiz' && p.auto) return;
     cpuResolvePending(game, cpu, p);
     return;
   }
@@ -3654,6 +3663,19 @@ export function setupTcgMode(io, { questionLoader = loadTagQuestion } = {}) {
         if (!deck) {
           socket.emit('tcg:error', { message: 'デッキが不正です（30枚・同名カードは3枚まで）。', fatal: true });
           return;
+        }
+        if (payload.solo && roomId.startsWith('solo-')) {
+          if (payload.cpuQuizMode != null && payload.cpuQuizMode !== 'auto' && payload.cpuQuizMode !== 'manual') {
+            socket.emit('tcg:error', { message: 'CPUの回答方法が不正です。', fatal: true });
+            return;
+          }
+          if (payload.cpuQuizMode === 'auto') {
+            if (typeof payload.cpuAccuracy !== 'string' || !/^(100|[1-9]?\d)$/.test(payload.cpuAccuracy)) {
+              socket.emit('tcg:error', { message: 'CPUの正答率は0〜100の整数で指定してください。', fatal: true });
+              return;
+            }
+            game.cpuQuizAccuracy = Number(payload.cpuAccuracy);
+          }
         }
         game.seats[seat] = { clientId, name, socketId: socket.id, connected: true, deck };
         if (payload.solo && roomId.startsWith('solo-') && !game.seats[1 - seat]) {
