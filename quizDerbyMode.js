@@ -1,7 +1,8 @@
 import { makeTagQuestion } from './lib/tcgTagQuestions.js';
 import {
-  DERBY_TAGS, DERBY_RACES, DERBY_QUIZ_MS, DERBY_BET_MS, DERBY_REVEAL_MS, DERBY_RACE_MS, DERBY_RESULT_MS,
-  shuffleDerby, createDerbyHorses, derbyOdds, derbyBetWins, advanceDerbyHorse, answerDerbyHorse,
+  DERBY_TAGS, DERBY_RACES, DERBY_QUIZ_MS, DERBY_BET_MS, DERBY_REVEAL_MS, DERBY_RACE_MS,
+  DERBY_TICK_MS, DERBY_FINISH_PLACES, DERBY_FINISH_DISPLAY_MS, DERBY_RESULT_MS,
+  shuffleDerby, createDerbyHorses, derbyOdds, derbyBetWins, advanceDerbyRace, answerDerbyHorse,
 } from './lib/quizDerby.js';
 
 async function loadApprovedQuestions() {
@@ -54,7 +55,7 @@ export function setupQuizDerbyMode(io, { questionLoader = loadApprovedQuestions 
   function snapshot(game, seat) {
     const player = game.players[seat];
     const question = player.question;
-    const publicBets = ['bet-reveal', 'race'].includes(game.phase);
+    const publicBets = ['bet-reveal', 'race', 'race-finish'].includes(game.phase);
     const serializeBets = (bets) => bets.map((bet) => ({ ...bet, amount: bet.amount.toString() }));
     return {
       phase: game.phase, roomId: game.roomId, you: seat, round: game.round,
@@ -65,7 +66,9 @@ export function setupQuizDerbyMode(io, { questionLoader = loadApprovedQuestions 
       })),
       horses: game.horses?.map((horse) => ({
         id: horse.id, name: horse.name, tag: horse.tag, speed: horse.speed,
-        stamina: horse.stamina, quiz: horse.quiz, distance: horse.distance || 0,
+        stamina: horse.stamina, quiz: horse.quiz, pace: horse.pace, style: horse.style,
+        distance: horse.distance || 0, finishTime: horse.finishTime ?? null,
+        fallen: !!horse.fallenUntil && horse.fallenUntil > game.raceSecond,
         correct: horse.correct || 0, attempts: horse.attempts || 0,
         winOdds: horse.winOdds,
         placeOdds: horse.placeOdds,
@@ -177,12 +180,16 @@ export function setupQuizDerbyMode(io, { questionLoader = loadApprovedQuestions 
     game.phase = 'race';
     game.raceStart = Date.now();
     game.raceSecond = 0;
+    game.raceTick = 0;
     for (const horse of game.horses) {
       horse.distance = 0;
       horse.speedBoost = 0;
       horse.staminaBoost = 0;
       horse.correct = 0;
       horse.attempts = 0;
+      horse.finishTime = null;
+      horse.fallenUntil = 0;
+      horse.hasFallen = false;
       horse.form = 0.75 + Math.random() * 0.5;
       horse.variation = Array.from({ length: 12 }, () => 0.85 + Math.random() * 0.3);
     }
@@ -192,15 +199,25 @@ export function setupQuizDerbyMode(io, { questionLoader = loadApprovedQuestions 
   }
 
   function advanceRace(game) {
-    const elapsed = Math.min(120, Math.floor((Date.now() - game.raceStart) / 1000));
-    while (game.raceSecond < elapsed) {
-      game.raceSecond++;
-      for (const horse of game.horses) advanceDerbyHorse(horse, game.raceSecond);
+    const elapsedTicks = Math.min(DERBY_RACE_MS / DERBY_TICK_MS, Math.floor((Date.now() - game.raceStart) / DERBY_TICK_MS));
+    while (game.raceTick < elapsedTicks) {
+      game.raceTick++;
+      game.raceSecond = game.raceTick * DERBY_TICK_MS / 1000;
+      const finished = advanceDerbyRace(game.horses, game.raceSecond, Math.random, DERBY_TICK_MS / 1000);
+      for (const horse of finished) {
+        for (const player of game.players) {
+          if (player.question?.horse === horse.id) {
+            player.question = null;
+            player.feedback = { message: `${horse.name}がゴールしたため、応援クイズは終了しました。` };
+          }
+        }
+      }
     }
   }
 
   function scheduleTick(game) {
     clearTimeout(game.tick);
+    const delay = Math.max(1, game.raceStart + (game.raceTick + 1) * DERBY_TICK_MS - Date.now());
     game.tick = setTimeout(() => {
       if (game.phase !== 'race') return;
       try {
@@ -210,14 +227,28 @@ export function setupQuizDerbyMode(io, { questionLoader = loadApprovedQuestions 
       } catch (error) {
         failGame(game, error);
       }
-    }, 1000);
+    }, delay);
   }
 
   function finishRace(game) {
     if (game.phase !== 'race') return;
     advanceRace(game);
     clearTimeout(game.tick);
-    const ranking = [...game.horses].sort((a, b) => b.distance - a.distance || a.id - b.id).map((horse) => horse.id);
+    if (game.horses.filter((horse) => horse.finishTime !== null).length !== DERBY_FINISH_PLACES) throw new Error('3着までのゴールを確認できませんでした。');
+    for (const player of game.players) {
+      if (player.question) {
+        player.question = null;
+        player.feedback = { message: '3着がゴールしたため、応援クイズは終了しました。' };
+      }
+    }
+    game.phase = 'race-finish';
+    schedule(game, DERBY_FINISH_DISPLAY_MS, settleRace);
+  }
+
+  function settleRace(game) {
+    if (game.phase !== 'race-finish') return;
+    const ranking = game.horses.filter((horse) => horse.finishTime !== null)
+      .sort((a, b) => a.finishTime - b.finishTime || a.id - b.id).map((horse) => horse.id);
     const payouts = game.players.map((player) => {
       let total = 0n;
       for (const bet of player.bets) {
@@ -246,6 +277,7 @@ export function setupQuizDerbyMode(io, { questionLoader = loadApprovedQuestions 
     else if (game.phase === 'betting') revealBets(game);
     else if (game.phase === 'bet-reveal') startRace(game);
     else if (game.phase === 'race') finishRace(game);
+    else if (game.phase === 'race-finish') settleRace(game);
     else if (game.phase === 'result') startRound(game);
   }
 
@@ -286,6 +318,7 @@ export function setupQuizDerbyMode(io, { questionLoader = loadApprovedQuestions 
       try {
         if (!game || !Number.isInteger(seat) || game.players[seat].socketId !== socket.id) throw new Error('接続を確認してください。');
         checkDeadline(game);
+        if (game.phase === 'race') advanceRace(game);
         const player = game.players[seat];
         if (payload.type === 'answer') {
           if (!['quiz', 'race'].includes(game.phase) || !player.question ||
@@ -306,7 +339,6 @@ export function setupQuizDerbyMode(io, { questionLoader = loadApprovedQuestions 
             else nextQuestion(game, player);
             if (game.players.every((p) => p.quizDone)) startBetting(game);
           } else {
-            advanceRace(game);
             answerDerbyHorse(game.horses[question.horse], correct);
           }
         } else if (payload.type === 'bet') {
@@ -331,7 +363,7 @@ export function setupQuizDerbyMode(io, { questionLoader = loadApprovedQuestions 
         } else if (payload.type === 'support') {
           if (game.phase !== 'race' || !Number.isInteger(payload.horse) || payload.horse < 0 || payload.horse >= 8) throw new Error('今は応援できません。');
           if (player.question) throw new Error('先に応援クイズに回答してください。');
-          advanceRace(game);
+          if (game.horses[payload.horse].finishTime !== null) throw new Error('ゴール済みの馬は応援できません。');
           player.feedback = null;
           nextQuestion(game, player, payload.horse);
         } else if (payload.type === 'ready') {
