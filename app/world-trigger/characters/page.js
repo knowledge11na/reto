@@ -100,7 +100,7 @@ function RatingChart({ parameters }) {
           {WORLD_TRIGGER_PARAMETERS[index][1]} {value || 0}
         </text>;
       })}
-      <text x="150" y="286" textAnchor="middle" fontSize="10" fill="#64748b">図形上限 10（10超は線の太さで表示）</text>
+    
     </svg>
   );
 }
