@@ -1,13 +1,14 @@
 import { strict as assert } from 'node:assert';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
-import { judgeMonthlyAnswer } from '../lib/monthlyChallengeAnswers.js';
+import { judgeMonthlyAnswer, shuffleMonthlyOptions, toggleMonthlySelection } from '../lib/monthlyChallengeAnswers.js';
 
 async function loadMonthly(db) {
   const source = await readFile(new URL('../lib/monthlyChallenge.js', import.meta.url), 'utf8');
   const body = source.replace(/^import .*;\r?\n/gm, '').replace(/export (async function|function)/g, '$1');
   return new Function('db', 'cookies', 'judgeMonthlyAnswer',
-    `${body}\nreturn { monthlyState };`)(db, () => {}, judgeMonthlyAnswer);
+    'shuffleMonthlyOptions',
+    `${body}\nreturn { monthlyState };`)(db, () => {}, judgeMonthlyAnswer, shuffleMonthlyOptions);
 }
 
 test('active challenge exposes only the current question without answers', async () => {
@@ -21,8 +22,36 @@ test('active challenge exposes only the current question without answers', async
       { id: 2, type: 'single', question: 'second', correct: 'secret' },
     ],
   });
-  assert.deepEqual(state.question, { id: 1, type: 'single', question: 'first', options: ['A'] });
+  assert.deepEqual(state.question, {
+    id: 1, type: 'single', question: 'first',
+    options: shuffleMonthlyOptions(['A'], '202612:1'),
+  });
   assert.equal('questions' in state, false);
+});
+
+test('active monthly choices are shuffled deterministically for every participant', async () => {
+  const questions = [{
+    id: 42, type: 'order', question: 'order these', options: ['A', 'B', 'C', 'D'],
+    correct: '["A","B","C","D"]', altAnswers: [],
+  }];
+  const { monthlyState } = await loadMonthly({});
+  const attempt = {
+    current_index: 0, remaining_ms: 1000, month_seed: 202612,
+    questions_json: questions,
+  };
+  const first = await monthlyState(attempt);
+  const second = await monthlyState(attempt);
+  assert.deepEqual(first.question.options, second.question.options);
+  assert.deepEqual([...first.question.options].sort(), ['A', 'B', 'C', 'D']);
+  assert.notDeepEqual(first.question.options, ['A', 'B', 'C', 'D']);
+});
+
+test('multi-select and ordering options can be toggled off and back on', () => {
+  const ordered = ['B', 'A'];
+  const corrected = toggleMonthlySelection(ordered, 'B');
+  assert.deepEqual(corrected, ['A']);
+  assert.deepEqual(toggleMonthlySelection(corrected, 'B'), ['A', 'B']);
+  assert.deepEqual(toggleMonthlySelection(['A', 'C'], 'A'), ['C']);
 });
 
 test('finishing grades persisted answers once and returns the review', async () => {

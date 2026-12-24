@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { toggleMonthlySelection } from '@/lib/monthlyChallengeAnswers.js';
 
 function formatTime(ms) {
   const seconds = Math.max(0, Math.ceil(ms / 1000));
@@ -97,9 +98,8 @@ export default function MonthlyChallengePlayPage() {
                   {question.options.map((option, index) => {
                     const selected = answer.includes(option);
                     return (
-                      <button key={index} type="button" disabled={question.type === 'order' && selected}
-                        onClick={() => setAnswer((previous) => question.type === 'multi' && selected
-                          ? previous.filter((item) => item !== option) : [...previous, option])}
+                      <button key={index} type="button" aria-pressed={selected}
+                        onClick={() => setAnswer((previous) => toggleMonthlySelection(previous, option))}
                         className={`block w-full text-left border rounded p-2 ${selected ? 'bg-purple-200' : ''}`}>
                         {question.type === 'order' && selected ? `${answer.indexOf(option) + 1}. ` : ''}{option}
                       </button>

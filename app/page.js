@@ -2,10 +2,13 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import ThemeSuggestModal from '@/components/ThemeSuggestModal';
 
 export default function HomePage() {
+  const router = useRouter();
+  const hiddenTapCount = useRef(0);
   const [me, setMe] = useState(null);
   const [onlineCount, setOnlineCount] = useState('×');
   const [season, setSeason] = useState('');
@@ -272,7 +275,7 @@ export default function HomePage() {
 
 
         {/* フッターリンク */}
-        <footer className="mt-6 text-center space-y-2">
+        <footer className="relative mt-6 text-center space-y-2">
           <Link
             href="/info/berries"
             className="text-sky-800 font-bold underline hover:text-sky-600 text-sm"
@@ -297,6 +300,18 @@ export default function HomePage() {
           >
             その他 / 利用規約
           </Link>
+          <button
+            type="button"
+            aria-label="隠しページ"
+            className="absolute right-0 bottom-0 h-8 w-12"
+            onClick={() => {
+              hiddenTapCount.current += 1;
+              if (hiddenTapCount.current === 3) {
+                hiddenTapCount.current = 0;
+                router.push('/world-trigger');
+              }
+            }}
+          />
         </footer>
       </main>
     </div>
