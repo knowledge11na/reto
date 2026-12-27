@@ -1,12 +1,16 @@
 import { NextResponse } from 'next/server';
 import { tenipuriAll, tenipuriGet, tenipuriRun } from '@/lib/tenipuriDb.js';
-import { checkWorldTriggerAnswer, WORLD_TRIGGER_QUESTION_TYPES } from '@/lib/worldTrigger.js';
+import {
+  checkWorldTriggerAnswer,
+  WORLD_TRIGGER_ALL_PARAMETERS,
+  WORLD_TRIGGER_QUESTION_TYPES,
+} from '@/lib/worldTrigger.js';
 
 export const runtime = 'nodejs';
 
 const imageTypes = new Set(['image/jpeg', 'image/png', 'image/gif', 'image/webp']);
 const maxImageBytes = 10 * 1024 * 1024;
-const kinds = new Set(['question', 'character', 'vocabulary']);
+const kinds = new Set(['question', 'character', 'vocabulary', 'unit', 'clothing']);
 
 function response(data, status = 200) {
   return NextResponse.json(data, { status, headers: { 'Cache-Control': 'no-store' } });
@@ -67,7 +71,7 @@ function validateCharacter(data) {
     throw new Error('パラメーターの形式が正しくありません。');
   }
   const parameters = {};
-  for (const key of ['trion', 'attack', 'defense', 'mobility', 'technique', 'range', 'command', 'specialTactics']) {
+  for (const [key] of WORLD_TRIGGER_ALL_PARAMETERS) {
     const raw = data.parameters[key];
     if (raw === '' || raw == null) parameters[key] = null;
     else {
@@ -76,7 +80,12 @@ function validateCharacter(data) {
       parameters[key] = value;
     }
   }
-  return { ...data, name: data.name.trim(), parameters };
+  return {
+    ...data,
+    name: data.name.trim(),
+    parameterType: data.parameterType === 'operator' ? 'operator' : 'combatant',
+    parameters,
+  };
 }
 
 export async function GET(request) {
@@ -86,9 +95,11 @@ export async function GET(request) {
     const id = params.get('id');
     if (!kinds.has(kind)) return response({ error: '取得対象が正しくありません。' }, 400);
     if (id !== null) {
+      if (kind === 'unit') return response({ error: '部隊情報は一覧から取得してください。' }, 400);
       if (!/^\d+$/.test(id)) return response({ error: 'IDが正しくありません。' }, 400);
       const table = kind === 'question' ? 'world_trigger_questions' :
-        kind === 'character' ? 'world_trigger_characters' : 'world_trigger_vocabulary';
+        kind === 'character' ? 'world_trigger_characters' :
+          kind === 'clothing' ? 'world_trigger_clothing' : 'world_trigger_vocabulary';
       const columns = kind === 'question' && params.get('mode') !== 'edit'
         ? 'id, content_type, question, image_url, question_type, options, created_at, updated_at'
         : '*';
@@ -125,6 +136,14 @@ export async function GET(request) {
          ORDER BY name, id LIMIT 1000`,
         [search]
       );
+      return response({ items: rows });
+    }
+    if (kind === 'unit') {
+      const rows = await tenipuriAll('SELECT * FROM world_trigger_units ORDER BY team_number');
+      return response({ items: rows });
+    }
+    if (kind === 'clothing') {
+      const rows = await tenipuriAll('SELECT * FROM world_trigger_clothing ORDER BY id DESC');
       return response({ items: rows });
     }
     const search = (params.get('search') || '').trim();
@@ -169,6 +188,8 @@ async function persist(request, id = null) {
     return item ? response({ item }) : response({ error: '問題が見つかりません。' }, 404);
   }
 
+  if (kind === 'unit') throw new Error('部隊編成の登録・編集には対応していません。');
+
   if (kind === 'character') {
     const uploaded = await saveImage(form.get('image'));
     const data = validateCharacter(payload.data || {});
@@ -187,6 +208,27 @@ async function persist(request, id = null) {
       [data.name, JSON.stringify(data), imageUrl, id]
     );
     return item ? response({ item }) : response({ error: 'キャラクターが見つかりません。' }, 404);
+  }
+
+  if (kind === 'clothing') {
+    const characterName = typeof payload.characterName === 'string' ? payload.characterName.trim() : '';
+    if (!characterName) throw new Error('キャラクター名を入力してください。');
+    const uploaded = await saveImage(form.get('image'), id === null);
+    const priorImage = typeof payload.imageUrl === 'string' ? payload.imageUrl : null;
+    const imageUrl = uploaded || priorImage;
+    if (!imageUrl) throw new Error('服装画像を選択してください。');
+    const item = id === null
+      ? await tenipuriGet(
+        'INSERT INTO world_trigger_clothing (character_name, image_url) VALUES ($1, $2) RETURNING *',
+        [characterName, imageUrl]
+      )
+      : await tenipuriGet(
+        'UPDATE world_trigger_clothing SET character_name=$1, image_url=$2 WHERE id=$3 RETURNING *',
+        [characterName, imageUrl, id]
+      );
+    return item
+      ? response({ item }, id === null ? 201 : 200)
+      : response({ error: '服装が見つかりません。' }, 404);
   }
 
   if (typeof payload.term !== 'string' || !payload.term.trim()) throw new Error('単語を入力してください。');
@@ -247,8 +289,10 @@ export async function DELETE(request) {
     const kind = params.get('kind');
     const id = params.get('id');
     if (!kinds.has(kind) || !id || !/^\d+$/.test(id)) return response({ error: '削除対象が正しくありません。' }, 400);
+    if (kind === 'unit') return response({ error: '部隊情報は削除できません。' }, 400);
     const table = kind === 'question' ? 'world_trigger_questions' :
-      kind === 'character' ? 'world_trigger_characters' : 'world_trigger_vocabulary';
+      kind === 'character' ? 'world_trigger_characters' :
+        kind === 'clothing' ? 'world_trigger_clothing' : 'world_trigger_vocabulary';
     const result = await tenipuriRun(`DELETE FROM ${table} WHERE id=$1`, [id]);
     return result.rowCount ? response({ ok: true }) : response({ error: 'データが見つかりません。' }, 404);
   } catch (error) {

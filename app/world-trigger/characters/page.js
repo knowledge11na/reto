@@ -2,7 +2,12 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { WORLD_TRIGGER_PARAMETERS, worldTriggerConstellation } from '@/lib/worldTrigger.js';
+import {
+  sortWorldTriggerCharacters,
+  WORLD_TRIGGER_ALL_PARAMETERS,
+  worldTriggerConstellation,
+  worldTriggerParameters,
+} from '@/lib/worldTrigger.js';
 
 const fields = [
   ['affiliation', '所属'], ['position', 'ポジション'], ['age', '年齢'], ['height', '身長'],
@@ -36,7 +41,8 @@ function emptyCharacter() {
     name: '', affiliation: '', position: '', age: '', height: '', birthday: '', bloodType: '', occupation: '',
     likes: [''], family: [''], relationships: [{ name: '', description: '' }],
     customFields: [],
-    parameters: Object.fromEntries(WORLD_TRIGGER_PARAMETERS.map(([key]) => [key, ''])),
+    parameterType: 'combatant',
+    parameters: Object.fromEntries(WORLD_TRIGGER_ALL_PARAMETERS.map(([key]) => [key, ''])),
     overallRank: '', positionRank: '', mainTriggers: [''], subTriggers: [''],
   };
 }
@@ -51,6 +57,7 @@ function normalizeCharacter(data) {
   value.customFields = Array.isArray(value.customFields)
     ? value.customFields.map((field) => ({ label: String(field?.label || ''), value: String(field?.value || '') }))
     : [];
+  value.parameterType = value.parameterType === 'operator' ? 'operator' : 'combatant';
   value.parameters = { ...empty.parameters, ...(value.parameters || {}) };
   return value;
 }
@@ -69,11 +76,13 @@ function profileValue(character, field) {
   return String(data[field.key] ?? '').trim();
 }
 
-function RatingChart({ parameters }) {
+function RatingChart({ parameters, parameterType }) {
   const center = 150;
   const radius = 105;
-  const points = WORLD_TRIGGER_PARAMETERS.map(([key], index) => {
-    const angle = (-Math.PI / 2) + (index * Math.PI / 4);
+  const chartParameters = worldTriggerParameters(parameterType);
+  const angleStep = (Math.PI * 2) / chartParameters.length;
+  const points = chartParameters.map(([key], index) => {
+    const angle = (-Math.PI / 2) + (index * angleStep);
     const value = Number(parameters?.[key]) || 0;
     const distance = radius * Math.min(value, 10) / 10;
     return { key, value, angle, x: center + Math.cos(angle) * distance, y: center + Math.sin(angle) * distance };
@@ -82,10 +91,12 @@ function RatingChart({ parameters }) {
   const overTen = Math.max(0, ...points.map(({ value }) => value - 10));
   const strokeWidth = Math.min(12, 2 + overTen * 0.3);
   return (
-    <svg viewBox="0 0 300 300" role="img" aria-label="8項目パラメーター図" className="mx-auto w-full max-w-sm">
+    <svg viewBox="0 0 300 300" role="img"
+      aria-label={parameterType === 'operator' ? '6項目オペレーターパラメーター図' : '8項目パラメーター図'}
+      className="mx-auto w-full max-w-sm">
       {[0.25, 0.5, 0.75, 1].map((scale) => (
-        <polygon key={scale} points={WORLD_TRIGGER_PARAMETERS.map((_, index) => {
-          const angle = (-Math.PI / 2) + (index * Math.PI / 4);
+        <polygon key={scale} points={chartParameters.map((_, index) => {
+          const angle = (-Math.PI / 2) + (index * angleStep);
           return `${center + Math.cos(angle) * radius * scale},${center + Math.sin(angle) * radius * scale}`;
         }).join(' ')} fill="none" stroke="#cbd5e1" strokeWidth="1" />
       ))}
@@ -93,14 +104,16 @@ function RatingChart({ parameters }) {
         x2={center + Math.cos(angle) * radius} y2={center + Math.sin(angle) * radius} stroke="#cbd5e1" />)}
       <polygon points={polygon} fill="rgba(14,165,233,.2)" stroke="#0284c7" strokeWidth={strokeWidth} strokeLinejoin="round" />
       {points.map(({ key, value }, index) => {
-        const angle = (-Math.PI / 2) + (index * Math.PI / 4);
+        const angle = (-Math.PI / 2) + (index * angleStep);
         const x = center + Math.cos(angle) * (radius + 25);
         const y = center + Math.sin(angle) * (radius + 25);
         return <text key={key} x={x} y={y} textAnchor="middle" dominantBaseline="middle" fontSize="10" fill="#0f172a">
-          {WORLD_TRIGGER_PARAMETERS[index][1]} {value || 0}
+          {chartParameters[index][1]} {value || 0}
         </text>;
       })}
-    
+      <text x="150" y="286" textAnchor="middle" fontSize="10" fill="#64748b">
+        図形上限10（10超は線の太さで表示）
+      </text>
     </svg>
   );
 }
@@ -121,7 +134,7 @@ function CharacterDetails({ character }) {
     <article className="space-y-3 rounded-xl border bg-white p-4">
       {character.image_url && <img src={character.image_url} alt={`${character.name}の画像`} className="mx-auto max-h-72 max-w-full rounded object-contain" />}
       <h2 className="text-xl font-extrabold">{character.name}</h2>
-      <RatingChart parameters={data.parameters} />
+      <RatingChart parameters={data.parameters} parameterType={data.parameterType} />
       <div className="grid grid-cols-2 gap-2 text-sm">
         {pairs.map(([key, title]) => <p key={key}><b>{title}：</b>{valueOf(key) || '—'}</p>)}
       </div>
@@ -183,23 +196,7 @@ export default function WorldTriggerCharactersPage() {
     const keyword = search.trim().toLocaleLowerCase();
     const filtered = characters.filter((character) => !keyword ||
       `${character.name} ${JSON.stringify(character.data)}`.toLocaleLowerCase().includes(keyword));
-    return [...filtered].sort((a, b) => {
-      const da = normalizeCharacter(a.data);
-      const db = normalizeCharacter(b.data);
-      if (sort === 'ageAsc' || sort === 'ageDesc') {
-        const ageA = da.age === '' ? null : Number(da.age);
-        const ageB = db.age === '' ? null : Number(db.age);
-        if (ageA === null && ageB === null) return a.name.localeCompare(b.name, 'ja');
-        if (ageA === null) return 1;
-        if (ageB === null) return -1;
-        return sort === 'ageAsc' ? ageA - ageB : ageB - ageA;
-      }
-      if (sort === 'trionAsc' || sort === 'trionDesc') {
-        const delta = (Number(da.parameters.trion) || 0) - (Number(db.parameters.trion) || 0);
-        return sort === 'trionAsc' ? delta : -delta;
-      }
-      return a.name.localeCompare(b.name, 'ja');
-    });
+    return sortWorldTriggerCharacters(filtered, sort);
   }, [characters, search, sort]);
 
   const quizFields = useMemo(() => {
@@ -211,7 +208,7 @@ export default function WorldTriggerCharactersPage() {
       { id: 'constellation', label: '星座', kind: 'constellation' },
       ...arrayFields.map(([key, label]) => ({ id: key, key, label, kind: 'array' })),
       { id: 'relationships', label: 'リレーション', kind: 'relationships' },
-      ...WORLD_TRIGGER_PARAMETERS.map(([key, label]) => ({ id: `parameter:${key}`, key, label: `パラメーター：${label}`, kind: 'parameter' })),
+      ...WORLD_TRIGGER_ALL_PARAMETERS.map(([key, label]) => ({ id: `parameter:${key}`, key, label: `パラメーター：${label}`, kind: 'parameter' })),
       ...customLabels.map((label) => ({ id: `custom:${label}`, key: label, label: `その他：${label}`, kind: 'custom' })),
     ];
   }, [characters]);
@@ -421,9 +418,17 @@ export default function WorldTriggerCharactersPage() {
             <button type="button" onClick={() => setForm((current) => ({ ...current, relationships: [...current.relationships, { name: '', description: '' }] }))} className="rounded border px-3 py-1">＋ リレーションを追加</button>
           </section>
           <section className="space-y-2">
-            <h3 className="font-bold">パラメーター（0〜10、10超も入力可）</h3>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="font-bold">パラメーター（0〜10、10超も入力可）</h3>
+              <button type="button" onClick={() => setForm((current) => ({
+                ...current,
+                parameterType: current.parameterType === 'operator' ? 'combatant' : 'operator',
+              }))} className="rounded border px-3 py-1">
+                {form.parameterType === 'operator' ? '通常隊員に切り替え' : 'オペレーターに切り替え'}
+              </button>
+            </div>
             <div className="grid grid-cols-2 gap-3">
-              {WORLD_TRIGGER_PARAMETERS.map(([key, label]) => <label key={key} className="font-bold">{label}
+              {worldTriggerParameters(form.parameterType).map(([key, label]) => <label key={key} className="font-bold">{label}
                 <input type="number" min="0" value={form.parameters[key]} onChange={(event) => setForm((current) => ({ ...current, parameters: { ...current.parameters, [key]: event.target.value } }))} className={`${inputClass} mt-1`} />
               </label>)}
             </div>
@@ -480,7 +485,17 @@ export default function WorldTriggerCharactersPage() {
           <section className="flex flex-col gap-2 sm:flex-row">
             <input value={search} onChange={(event) => setSearch(event.target.value)} className={`${inputClass} min-w-0 flex-1`} placeholder="名前やプロフィールを検索" />
             <select value={sort} onChange={(event) => setSort(event.target.value)} className="rounded border p-2" aria-label="並び順">
-              <option value="name">名前順</option><option value="ageAsc">年齢が低い順</option><option value="ageDesc">年齢が高い順</option><option value="trionDesc">トリオンが高い順</option><option value="trionAsc">トリオンが低い順</option>
+              <option value="name">名前順</option>
+              <optgroup label="基本情報">
+                <option value="age:asc">年齢が低い順</option><option value="age:desc">年齢が高い順</option>
+                <option value="height:asc">身長が低い順</option><option value="height:desc">身長が高い順</option>
+                <option value="overallRank:asc">個人総合順位が高い順</option><option value="overallRank:desc">個人総合順位が低い順</option>
+                <option value="positionRank:asc">ポジション順位が高い順</option><option value="positionRank:desc">ポジション順位が低い順</option>
+              </optgroup>
+              <optgroup label="パラメーター">
+                {WORLD_TRIGGER_ALL_PARAMETERS.map(([key, label]) => <option key={key} value={`parameter:${key}:desc`}>{label}が高い順</option>)}
+                {WORLD_TRIGGER_ALL_PARAMETERS.map(([key, label]) => <option key={`${key}-asc`} value={`parameter:${key}:asc`}>{label}が低い順</option>)}
+              </optgroup>
             </select>
           </section>
           {shown.length === 0 ? <p>キャラクターが登録されていません。</p> : <div className="grid gap-3 sm:grid-cols-2">

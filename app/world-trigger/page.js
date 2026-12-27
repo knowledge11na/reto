@@ -4,7 +4,7 @@ const links = [
   ['/world-trigger/quiz', 'クイズを解く', '投稿された画像問題・文章問題に挑戦'],
   ['/world-trigger/submit', 'ワ－トリ問題を投稿', '問題形式と回答形式を選んで登録'],
   ['/world-trigger/problems', '問題一覧管理', 'キーワードで検索、編集、削除'],
-  ['/world-trigger/vocabulary', '単語帳', '用語と意味を登録・確認'],
+  ['/world-trigger/closed-environment', '閉鎖環境試験', '部隊編成と服装の確認・クイズ'],
   ['/world-trigger/characters', '登場人物', 'プロフィール、能力、関係性を登録・検索'],
 ];
 
