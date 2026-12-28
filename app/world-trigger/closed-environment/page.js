@@ -3,6 +3,9 @@ import Link from 'next/link';
 const sections = [
   ['/world-trigger/closed-environment/units', '部隊編成', '11番隊の編成を確認し、指名情報の穴埋めクイズに挑戦'],
   ['/world-trigger/closed-environment/clothing', '服装', '服装画像を登録し、誰の服かを答えるクイズに挑戦'],
+  ['/world-trigger/closed-environment/rankings', '順位表', '各日の暫定順位・最終順位を確認し、穴埋めクイズに挑戦'],
+  ['/world-trigger/closed-environment/battle-simulation', '戦闘シミュレーション演習', '各演習の順位・勝敗数・ポイントを確認し、穴埋めクイズに挑戦'],
+  ['/world-trigger/closed-environment/trion-soldiers', 'トリオン兵製作', '画像とユニット名・製作者を登録し、画像クイズに挑戦'],
 ];
 
 export default function ClosedEnvironmentPage() {
