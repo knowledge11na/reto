@@ -84,7 +84,7 @@ export default function WorldTriggerUnitsPage() {
             <tbody>{units.map((unit) => <tr key={unit.team_number}>
               <th className="whitespace-nowrap border bg-slate-50 p-2">{unit.team_name}</th>
               {quizFields.map(([key]) => <td key={key} className="whitespace-nowrap border p-2">
-                {key.endsWith('_order') ? `${unit[key]}位` : unit[key]}
+                {unit[key]}
               </td>)}
             </tr>)}</tbody>
           </table>
@@ -102,7 +102,7 @@ export default function WorldTriggerUnitsPage() {
                 <tbody><tr>
                   <th className="whitespace-nowrap border bg-slate-50 p-2">{quiz.team_name}</th>
                   {quizFields.map(([key, label]) => <td key={key} className="border p-2">
-                    <input aria-label={label} required disabled={result !== null} value={answers[key]}
+                    <input aria-label={label} disabled={result !== null} value={answers[key]}
                       onChange={(event) => setAnswers((current) => ({ ...current, [key]: event.target.value }))}
                       className="w-36 rounded border p-2" />
                   </td>)}
@@ -113,7 +113,7 @@ export default function WorldTriggerUnitsPage() {
                   {result ? '全問正解！' : '不正解があります。正解を確認してください。'}
                 </p>
                 <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
-                  {quizFields.map(([key, label]) => <p key={key}><b>{label}：</b>{key.endsWith('_order') ? `${quiz[key]}位` : quiz[key]}</p>)}
+                  {quizFields.map(([key, label]) => <p key={key}><b>{label}：</b>{quiz[key]}</p>)}
                 </div>
                 <button type="button" onClick={startQuiz} className="mt-4 rounded-full bg-sky-700 px-5 py-2 font-bold text-white">次の問題</button>
               </>}
